@@ -22,7 +22,14 @@ import {
   WrenchIcon,
   XIcon,
 } from "lucide-react";
-import { type ComponentProps, type FormEvent, memo, useState } from "react";
+import {
+  type ComponentProps,
+  type FormEvent,
+  memo,
+  type ReactNode,
+  useEffect,
+  useState,
+} from "react";
 
 import { Hint } from "@/components/hint";
 import { Markdown } from "@/components/markdown";
@@ -58,7 +65,7 @@ import { useBlobURL } from "@/lib/blobs";
 import { type ChatMessage, messageText } from "@/lib/chat";
 import { speak } from "@/lib/speech";
 import { type ContentResult, contentResultSchema } from "@/lib/tools/content";
-import { cn, compactNumber, secondsBetween } from "@/lib/utils";
+import { cn, compactNumber, now, secondsBetween } from "@/lib/utils";
 
 // The actions take the message's id, so that all messages share them.
 interface ChatMessageViewProps {
@@ -314,15 +321,12 @@ function ToolCall({ part, onApprove }: ToolCallProps) {
   return (
     <Trace>
       <TraceCollapsible>
-        <TraceCollapsibleTrigger>
-          <TraceLine status={failed ? "error" : running ? "running" : undefined}>
-            <TraceIcon>
-              <WrenchIcon />
-            </TraceIcon>
-            <TraceTitle>{getToolName(part)}</TraceTitle>
-            <TraceDescription>{toolStates[part.state]}</TraceDescription>
-          </TraceLine>
-        </TraceCollapsibleTrigger>
+        <TraceHeader
+          icon={<WrenchIcon />}
+          title={getToolName(part)}
+          description={toolStates[part.state]}
+          status={failed ? "error" : running ? "running" : undefined}
+        />
         <TraceCollapsibleContent className="flex flex-col gap-3">
           <ToolValue label="Input" value={part.input} />
           {part.state === "output-available" && <ToolValue label="Output" value={part.output} />}
@@ -345,22 +349,61 @@ function ToolCall({ part, onApprove }: ToolCallProps) {
   );
 }
 
+interface TraceHeaderProps {
+  icon: ReactNode;
+  title: string;
+  description?: ReactNode;
+  status?: ComponentProps<typeof TraceLine>["status"];
+}
+
+// Running steps stand out like in AI Elements: in the foreground color,
+// with a narrow and fast shimmer that sweeps to the background color.
+function TraceHeader({ icon, title, description, status }: TraceHeaderProps) {
+  return (
+    <TraceCollapsibleTrigger>
+      <TraceLine status={status} className="data-[status=running]:text-foreground">
+        <TraceIcon>{icon}</TraceIcon>
+        <TraceTitle className="shimmer-color-background shimmer-spread-6 shimmer-duration-1000">
+          {title}
+        </TraceTitle>
+        {description && <TraceDescription>{description}</TraceDescription>}
+      </TraceLine>
+    </TraceCollapsibleTrigger>
+  );
+}
+
+/** The whole seconds since mounting, counted while running. */
+function useElapsedSeconds(running: boolean): number {
+  const [start] = useState(now);
+  const [seconds, setSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!running) {
+      return;
+    }
+
+    const id = setInterval(() => setSeconds(Math.floor(secondsBetween(start, now()))), 1000);
+    return () => clearInterval(id);
+  }, [running, start]);
+
+  return seconds;
+}
+
 function Reasoning({ part, streaming }: { part: ReasoningUIPart; streaming: boolean }) {
   const [open, setOpen] = useState<boolean>();
   const running = streaming && part.state === "streaming";
+  const seconds = useElapsedSeconds(running);
 
   // Opens while the model is thinking unless the user toggled it.
   return (
     <Trace>
       <TraceCollapsible open={open ?? running} onOpenChange={setOpen}>
-        <TraceCollapsibleTrigger>
-          <TraceLine status={running ? "running" : undefined}>
-            <TraceIcon>
-              <BrainIcon />
-            </TraceIcon>
-            <TraceTitle>{running ? "Thinking" : "Thoughts"}</TraceTitle>
-          </TraceLine>
-        </TraceCollapsibleTrigger>
+        <TraceHeader
+          icon={<BrainIcon />}
+          title={running ? "Thinking" : "Thoughts"}
+          description={running && `${seconds}s`}
+          status={running ? "running" : undefined}
+        />
         <TraceCollapsibleContent>
           <Markdown streaming={running}>{part.text}</Markdown>
         </TraceCollapsibleContent>
