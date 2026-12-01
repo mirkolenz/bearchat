@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.9](https://github.com/mirkolenz/bearchat/compare/v1.0.8...v1.0.9) (2026-12-01)
+
+### Bug Fixes
+
+* make running trace steps more visible ([e817880](https://github.com/mirkolenz/bearchat/commit/e817880c3e279e577b6510f395c9d0bf0723ef47))
+
 ## [1.0.8](https://github.com/mirkolenz/bearchat/compare/v1.0.7...v1.0.8) (2026-11-26)
 
 ### Bug Fixes
