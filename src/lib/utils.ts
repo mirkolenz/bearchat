@@ -1,6 +1,13 @@
+import { z } from "zod";
+
 export { cn } from "cn";
 
 export function errorMessage(error: unknown): string {
+  // the message of a Zod error is the JSON of its issues
+  if (error instanceof z.ZodError) {
+    return z.prettifyError(error);
+  }
+
   return error instanceof Error ? error.message : String(error);
 }
 
