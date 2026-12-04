@@ -1,6 +1,7 @@
-import { z } from "zod";
+import type { z } from "zod";
 
 import { configSchema } from "@/lib/schemas";
+import { errorMessage } from "@/lib/utils";
 
 type Config = z.infer<typeof configSchema>;
 
@@ -12,14 +13,17 @@ async function loadConfig(): Promise<Config> {
     headers: { Accept: "application/json" },
   });
 
+  // translations are loaded on failure only, so that the request does not wait for them
   if (!response.ok && response.status !== 404) {
-    throw new Error(`Failed to load config.json: ${response.status}`);
+    const { t } = await import("@/i18n");
+    throw new Error(t(($) => $.errors.configLoad, { status: response.status }));
   }
 
   const result = configSchema.safeParse(response.ok ? await response.json() : {});
 
   if (!result.success) {
-    throw new Error(`Invalid config.json: ${z.prettifyError(result.error)}`);
+    const { t } = await import("@/i18n");
+    throw new Error(t(($) => $.errors.configInvalid, { details: errorMessage(result.error) }));
   }
 
   return result.data;

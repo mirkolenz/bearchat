@@ -1,6 +1,9 @@
+import { XIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 
-import { DialogContent } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { DialogClose, DialogContent } from "@/components/ui/dialog";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 /**
@@ -8,9 +11,14 @@ import { cn } from "@/lib/utils";
  * The header and footer stay in place while a DialogBody between them scrolls.
  * Forms inside should use `contents`, so their fields take part in this layout.
  */
-export function DialogPanel({ className, ...props }: ComponentProps<typeof DialogContent>) {
+export function DialogPanel({
+  className,
+  children,
+  ...props
+}: Omit<ComponentProps<typeof DialogContent>, "showCloseButton">) {
   return (
     <DialogContent
+      showCloseButton={false}
       className={cn(
         "flex max-h-[calc(var(--viewport-height)-2rem)] flex-col wrap-anywhere",
         // room for the close button
@@ -20,7 +28,18 @@ export function DialogPanel({ className, ...props }: ComponentProps<typeof Dialo
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+      {/* replaces the generated close button, whose label is fixed in English */}
+      <DialogClose
+        aria-label={t(($) => $.common.close)}
+        render={
+          <Button variant="ghost" size="icon-sm" className="absolute top-4 right-4 bg-secondary" />
+        }
+      >
+        <XIcon />
+      </DialogClose>
+    </DialogContent>
   );
 }
 

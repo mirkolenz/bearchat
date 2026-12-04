@@ -2,6 +2,7 @@ import { Trash2Icon } from "lucide-react";
 
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useConfirm } from "@/hooks/use-confirm";
+import { t } from "@/i18n";
 
 /** Deletes on the second click, which keeps the menu open in between. */
 export function DeleteMenuItem({ onDelete }: { onDelete: () => void }) {
@@ -11,7 +12,7 @@ export function DeleteMenuItem({ onDelete }: { onDelete: () => void }) {
   return (
     <DropdownMenuItem variant="destructive" closeOnClick={confirming} onClick={click}>
       <Trash2Icon />
-      {confirming ? "Confirm deletion" : "Delete"}
+      {t(($) => $.common[confirming ? "confirmDeletion" : "delete"])}
     </DropdownMenuItem>
   );
 }

@@ -6,6 +6,7 @@ import "katex/dist/katex.min.css";
 import "streamdown/styles.css";
 
 import type { MarkdownProps } from "@/components/markdown";
+import { translations } from "@/i18n";
 import { isTouchScreen } from "@/lib/pointer";
 import { lazy } from "@/lib/utils";
 
@@ -30,7 +31,13 @@ const controls = { mermaid: { panZoom: !isTouchScreen() } };
 // a render function rather than a component, so that the loader can call it once it is loaded
 export function renderMarkdown({ children, streaming }: MarkdownProps) {
   return (
-    <Streamdown plugins={plugins} controls={controls} isAnimating={streaming} animated>
+    <Streamdown
+      plugins={plugins}
+      controls={controls}
+      translations={translations.markdown}
+      isAnimating={streaming}
+      animated
+    >
       {children}
     </Streamdown>
   );

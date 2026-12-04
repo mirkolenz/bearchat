@@ -10,7 +10,7 @@ export const jsonSchema = z.string().transform((text, context): unknown => {
   try {
     return JSON.parse(text);
   } catch {
-    context.addIssue({ code: "custom", message: "Invalid JSON" });
+    context.addIssue({ code: "invalid_format", format: "json_string", input: text });
     return z.NEVER;
   }
 });
@@ -29,9 +29,7 @@ export const reasoningLevels = [
   "max",
 ] as const;
 // The name prefixes the server's tools as `name__tool`, so it cannot contain the separator.
-export const mcpServerNameSchema = z
-  .string()
-  .regex(/^[a-zA-Z0-9-]{1,16}$/, "Use up to 16 letters, digits or hyphens");
+export const mcpServerNameSchema = z.string().regex(/^[a-zA-Z0-9-]{1,16}$/);
 export const mcpServerURLSchema = z.url({ protocol: /^https?$/ });
 // how MCP tools with side effects are handled, built-in and read-only tools always run
 export const executionModes = ["allow", "ask", "deny"] as const;

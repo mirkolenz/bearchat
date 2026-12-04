@@ -61,11 +61,12 @@ import {
   TraceLine,
   TraceTitle,
 } from "@/components/ui/trace";
+import { compactNumber, decimalNumber, secondsDuration, t } from "@/i18n";
 import { useBlobURL } from "@/lib/blobs";
 import { type ChatMessage, messageText } from "@/lib/chat";
 import { speak } from "@/lib/speech";
 import { type ContentResult, contentResultSchema } from "@/lib/tools/content";
-import { cn, compactNumber, now, secondsBetween } from "@/lib/utils";
+import { cn, now, secondsBetween } from "@/lib/utils";
 
 // The actions take the message's id, so that all messages share them.
 interface ChatMessageViewProps {
@@ -154,31 +155,47 @@ export const ChatMessageView = memo(function ChatMessageView({
         >
           <CopyButton text={text} />
           <Action
-            label="Read aloud"
+            label={t(($) => $.message.readAloud)}
             onClick={() => (speechSynthesis.speaking ? speechSynthesis.cancel() : speak(text))}
           >
             <Volume2Icon />
           </Action>
           {isUser ? (
-            <Action label="Edit" disabled={busy} onClick={() => setEditing(true)}>
+            <Action
+              label={t(($) => $.common.edit)}
+              disabled={busy}
+              onClick={() => setEditing(true)}
+            >
               <PencilIcon />
             </Action>
           ) : (
             <>
-              <Action label="Retry" disabled={busy} onClick={() => onRetry(message.id)}>
+              <Action
+                label={t(($) => $.common.retry)}
+                disabled={busy}
+                onClick={() => onRetry(message.id)}
+              >
                 <RefreshCwIcon />
               </Action>
               {last && (
-                <Action label="Continue" disabled={busy} onClick={onContinue}>
+                <Action label={t(($) => $.message.continue)} disabled={busy} onClick={onContinue}>
                   <FastForwardIcon />
                 </Action>
               )}
             </>
           )}
-          <Action label="Fork into a new chat" disabled={busy} onClick={() => onFork(message.id)}>
+          <Action
+            label={t(($) => $.message.fork)}
+            disabled={busy}
+            onClick={() => onFork(message.id)}
+          >
             <GitForkIcon />
           </Action>
-          <Action label="Delete" disabled={busy} onClick={() => onDelete(message.id)}>
+          <Action
+            label={t(($) => $.common.delete)}
+            disabled={busy}
+            onClick={() => onDelete(message.id)}
+          >
             <Trash2Icon />
           </Action>
           {message.metadata?.model && <MessageDetails message={message} />}
@@ -203,17 +220,19 @@ function MessageDetails({ message }: { message: ChatMessage }) {
 
   if (inputTokens !== undefined && outputTokens !== undefined) {
     details.push(
-      `${compactNumber.format(inputTokens)} in`,
-      `${compactNumber.format(outputTokens)} out`,
+      t(($) => $.message.inputTokens, { tokens: compactNumber.format(inputTokens) }),
+      t(($) => $.message.outputTokens, { tokens: compactNumber.format(outputTokens) }),
     );
   }
 
   if (firstTokenAt !== undefined && finishedAt !== undefined && outputTokens !== undefined) {
-    details.push(`${(outputTokens / secondsBetween(firstTokenAt, finishedAt)).toFixed(1)} tok/s`);
+    const rate = outputTokens / secondsBetween(firstTokenAt, finishedAt);
+    details.push(t(($) => $.message.tokenRate, { rate: decimalNumber.format(rate) }));
   }
 
   if (createdAt !== undefined && firstTokenAt !== undefined) {
-    details.push(`${secondsBetween(createdAt, firstTokenAt).toFixed(1)} s to first token`);
+    const duration = secondsDuration.format(secondsBetween(createdAt, firstTokenAt));
+    details.push(t(($) => $.message.firstToken, { duration }));
   }
 
   // on its own line on phones, where the actions take the full width
@@ -236,7 +255,7 @@ export function Attachments({ files, onRemove }: AttachmentsProps) {
         <Attachment key={index} orientation="vertical" size="sm">
           {file.mediaType.startsWith("image/") ? (
             <AttachmentMedia variant="image">
-              <BlobImage url={file.url} alt={file.filename ?? "Attachment"} />
+              <BlobImage url={file.url} alt={file.filename ?? t(($) => $.message.attachment)} />
             </AttachmentMedia>
           ) : (
             <>
@@ -250,7 +269,10 @@ export function Attachments({ files, onRemove }: AttachmentsProps) {
           )}
           {onRemove && (
             <AttachmentActions>
-              <AttachmentAction aria-label="Remove attachment" onClick={() => onRemove(index)}>
+              <AttachmentAction
+                aria-label={t(($) => $.message.removeAttachment)}
+                onClick={() => onRemove(index)}
+              >
                 <XIcon />
               </AttachmentAction>
             </AttachmentActions>
@@ -260,16 +282,6 @@ export function Attachments({ files, onRemove }: AttachmentsProps) {
     </AttachmentGroup>
   );
 }
-
-const toolStates: Record<(ToolUIPart<UITools> | DynamicToolUIPart)["state"], string> = {
-  "input-streaming": "preparing",
-  "input-available": "running",
-  "approval-requested": "waiting for approval",
-  "approval-responded": "approved",
-  "output-available": "done",
-  "output-error": "failed",
-  "output-denied": "denied",
-};
 
 interface ToolValueProps {
   label: string;
@@ -324,24 +336,30 @@ function ToolCall({ part, onApprove }: ToolCallProps) {
         <TraceHeader
           icon={<WrenchIcon />}
           title={getToolName(part)}
-          description={toolStates[part.state]}
+          description={t(($) => $.tool.states[part.state])}
           status={failed ? "error" : running ? "running" : undefined}
         />
         <TraceCollapsibleContent className="flex flex-col gap-3">
-          <ToolValue label="Input" value={part.input} />
-          {part.state === "output-available" && <ToolValue label="Output" value={part.output} />}
+          <ToolValue label={t(($) => $.tool.input)} value={part.input} />
+          {part.state === "output-available" && (
+            <ToolValue label={t(($) => $.tool.output)} value={part.output} />
+          )}
           {part.state === "output-error" && (
-            <ToolValue label="Error" value={part.errorText} className="text-destructive" />
+            <ToolValue
+              label={t(($) => $.tool.error)}
+              value={part.errorText}
+              className="text-destructive"
+            />
           )}
         </TraceCollapsibleContent>
       </TraceCollapsible>
       {part.state === "approval-requested" && (
         <div className="flex gap-2">
           <Button size="sm" onClick={() => onApprove(part.approval.id, true)}>
-            Approve
+            {t(($) => $.tool.approve)}
           </Button>
           <Button size="sm" variant="outline" onClick={() => onApprove(part.approval.id, false)}>
-            Deny
+            {t(($) => $.tool.deny)}
           </Button>
         </div>
       )}
@@ -400,8 +418,8 @@ function Reasoning({ part, streaming }: { part: ReasoningUIPart; streaming: bool
       <TraceCollapsible open={open ?? running} onOpenChange={setOpen}>
         <TraceHeader
           icon={<BrainIcon />}
-          title={running ? "Thinking" : "Thoughts"}
-          description={running && `${seconds}s`}
+          title={t(($) => $.message[running ? "thinking" : "thoughts"])}
+          description={running && secondsDuration.format(seconds)}
           status={running ? "running" : undefined}
         />
         <TraceCollapsibleContent>
@@ -422,7 +440,7 @@ function CopyButton({ text }: { text: string }) {
   };
 
   return (
-    <Action label="Copy" onClick={() => void copy()}>
+    <Action label={t(($) => $.common.copy)} onClick={() => void copy()}>
       {copied ? <CheckIcon /> : <CopyIcon />}
     </Action>
   );
@@ -460,7 +478,7 @@ function EditForm({ text, files: initialFiles, onCancel, onSave }: EditFormProps
         )}
         <InputGroupTextarea
           autoFocus
-          aria-label="Message"
+          aria-label={t(($) => $.common.message)}
           // leaves room for the buttons while the on-screen keyboard is open
           className="max-h-[calc(var(--viewport-height)*0.4)]"
           value={value}
@@ -468,9 +486,9 @@ function EditForm({ text, files: initialFiles, onCancel, onSave }: EditFormProps
           onKeyDown={(event) => event.key === "Escape" && onCancel()}
         />
         <InputGroupAddon align="block-end" className="justify-end">
-          <InputGroupButton onClick={onCancel}>Cancel</InputGroupButton>
+          <InputGroupButton onClick={onCancel}>{t(($) => $.common.cancel)}</InputGroupButton>
           <InputGroupButton type="submit" variant="default">
-            Send
+            {t(($) => $.common.send)}
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>

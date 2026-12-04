@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { t } from "@/i18n";
 import {
   jsonSchema,
   mcpServerNameSchema,
@@ -47,23 +48,7 @@ import {
 } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
-const tools = [
-  {
-    key: "pythonTool",
-    label: "Python",
-    description: "Runs code in a sandbox inside the browser, which can read the browser files.",
-  },
-  {
-    key: "fileTools",
-    label: "Browser files",
-    description: "Reads, writes and edits the files shown in the Files tab, including its images.",
-  },
-  {
-    key: "chatTools",
-    label: "Chat history",
-    description: "Searches and reads your other saved chats.",
-  },
-] as const satisfies { key: SettingKey; label: string; description: string }[];
+const tools = ["pythonTool", "fileTools", "chatTools"] as const satisfies SettingKey[];
 
 const requestBodySchema = jsonSchema.pipe(settingsSchema.shape.requestBody);
 
@@ -86,10 +71,9 @@ function useValidatedText<T>(initial: string, schema: z.ZodType<T>, save: (value
 
 type McpServers = Settings["mcpServers"];
 
-/** The message of the first issue, only once something was entered. */
-function issue(schema: z.ZodType, text: string): string | undefined {
-  const result = schema.safeParse(text);
-  return text === "" || result.success ? undefined : result.error.issues[0]?.message;
+/** The message if something was entered that the schema rejects. */
+function issue(schema: z.ZodType, text: string, message: string): string | undefined {
+  return text === "" || schema.safeParse(text).success ? undefined : message;
 }
 
 /** One row per server with a toggle, plus fields that add a server under a new name. */
@@ -104,9 +88,17 @@ function McpServerList({
   const [url, setURL] = useState("");
   const entry = { name: name.trim(), url: url.trim() };
   const error =
-    issue(mcpServerNameSchema, entry.name) ??
-    (Object.hasOwn(servers, entry.name) ? "This name is already used" : undefined) ??
-    issue(mcpServerURLSchema, entry.url);
+    issue(
+      mcpServerNameSchema,
+      entry.name,
+      t(($) => $.settings.serverNameInvalid),
+    ) ??
+    (Object.hasOwn(servers, entry.name) ? t(($) => $.settings.serverNameUsed) : undefined) ??
+    issue(
+      mcpServerURLSchema,
+      entry.url,
+      t(($) => $.settings.serverURLInvalid),
+    );
   const addable = error === undefined && entry.name !== "" && entry.url !== "";
 
   const add = () => {
@@ -138,7 +130,7 @@ function McpServerList({
               </ItemContent>
               <ItemActions className="gap-3">
                 <Switch
-                  aria-label={`Enable ${key}`}
+                  aria-label={t(($) => $.settings.enableServer, { name: key })}
                   checked={server.enabled}
                   onCheckedChange={(enabled) =>
                     onChange({ ...servers, [key]: { ...server, enabled } })
@@ -147,7 +139,7 @@ function McpServerList({
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={`Remove ${key}`}
+                  aria-label={t(($) => $.settings.removeServer, { name: key })}
                   onClick={() =>
                     onChange(
                       Object.fromEntries(
@@ -167,7 +159,7 @@ function McpServerList({
       <div className="flex flex-col gap-2 sm:flex-row">
         <Input
           id="mcp-servers"
-          aria-label="Server name"
+          aria-label={t(($) => $.settings.serverName)}
           className="sm:max-w-28"
           placeholder="docs"
           autoCapitalize="none"
@@ -179,7 +171,7 @@ function McpServerList({
         />
         <Input
           type="url"
-          aria-label="Server URL"
+          aria-label={t(($) => $.common.serverURL)}
           className="font-mono text-xs"
           placeholder="https://example.org/mcp"
           autoCapitalize="none"
@@ -191,7 +183,7 @@ function McpServerList({
         />
         <Button variant="outline" disabled={!addable} onClick={add}>
           <PlusIcon data-icon="inline-start" />
-          Add
+          {t(($) => $.common.add)}
         </Button>
       </div>
       <FieldError>{error}</FieldError>
@@ -211,27 +203,24 @@ function SettingsFields() {
   return (
     <FieldGroup>
       {tools
-        .filter((tool) => !lockedSettings.has(tool.key))
+        .filter((tool) => !lockedSettings.has(tool))
         .map((tool) => (
-          <Field key={tool.key} orientation="horizontal">
+          <Field key={tool} orientation="horizontal">
             <FieldContent>
-              <FieldLabel htmlFor={tool.key}>{tool.label}</FieldLabel>
-              <FieldDescription>{tool.description}</FieldDescription>
+              <FieldLabel htmlFor={tool}>{t(($) => $.settings.tools[tool].label)}</FieldLabel>
+              <FieldDescription>{t(($) => $.settings.tools[tool].description)}</FieldDescription>
             </FieldContent>
             <Switch
-              id={tool.key}
-              checked={settings[tool.key]}
-              onCheckedChange={(checked) => updateUserSettings({ [tool.key]: checked })}
+              id={tool}
+              checked={settings[tool]}
+              onCheckedChange={(checked) => updateUserSettings({ [tool]: checked })}
             />
           </Field>
         ))}
       {!lockedSettings.has("mcpServers") && (
         <Field>
-          <FieldLabel htmlFor="mcp-servers">MCP servers</FieldLabel>
-          <FieldDescription>
-            Servers must allow cross-origin requests and need no authentication. Their tools are
-            prefixed with the server name.
-          </FieldDescription>
+          <FieldLabel htmlFor="mcp-servers">{t(($) => $.settings.mcpServers)}</FieldLabel>
+          <FieldDescription>{t(($) => $.settings.mcpServersHint)}</FieldDescription>
           <McpServerList
             servers={settings.mcpServers}
             onChange={(mcpServers) => updateUserSettings({ mcpServers })}
@@ -240,7 +229,7 @@ function SettingsFields() {
       )}
       {!lockedSettings.has("instructions") && (
         <Field>
-          <FieldLabel htmlFor="instructions">Custom instructions</FieldLabel>
+          <FieldLabel htmlFor="instructions">{t(($) => $.settings.instructions)}</FieldLabel>
           <Textarea
             id="instructions"
             className="max-h-48"
@@ -251,7 +240,7 @@ function SettingsFields() {
       )}
       {!lockedSettings.has("requestBody") && (
         <Field data-invalid={body.error !== undefined}>
-          <FieldLabel htmlFor="request-body">Request options</FieldLabel>
+          <FieldLabel htmlFor="request-body">{t(($) => $.settings.requestBody)}</FieldLabel>
           <Textarea
             id="request-body"
             className="max-h-48 font-mono text-xs"
@@ -260,7 +249,7 @@ function SettingsFields() {
             onChange={(event) => body.change(event.target.value)}
           />
           <FieldDescription>
-            JSON merged into every request, e.g. {'{"top_k": 20}'}.
+            {t(($) => $.settings.requestBodyHint, { example: '{"top_k": 20}' })}
           </FieldDescription>
           <FieldError>{body.error}</FieldError>
         </Field>
@@ -277,11 +266,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPanel className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Settings</DialogTitle>
-          <DialogDescription>
-            Saved in this browser. Model, reasoning effort and tool execution are also remembered by
-            each chat.
-          </DialogDescription>
+          <DialogTitle>{t(($) => $.common.settings)}</DialogTitle>
+          <DialogDescription>{t(($) => $.settings.description)}</DialogDescription>
         </DialogHeader>
         <DialogBody>
           <SettingsFields key={generation} />
@@ -293,7 +279,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             target="_blank"
             className={cn(buttonVariants({ variant: "link" }), "mr-auto px-0")}
           >
-            Licenses
+            {t(($) => $.settings.licenses)}
           </a>
           <Button
             variant="outline"
@@ -302,9 +288,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               setGeneration((current) => current + 1);
             }}
           >
-            Reset settings
+            {t(($) => $.settings.reset)}
           </Button>
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{t(($) => $.common.done)}</Button>
         </DialogFooter>
       </DialogPanel>
     </Dialog>

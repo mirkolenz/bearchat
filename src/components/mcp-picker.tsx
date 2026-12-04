@@ -35,6 +35,7 @@ import { Input } from "@/components/ui/input";
 import { InputGroupButton } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
+import { t } from "@/i18n";
 import { isTouchScreen } from "@/lib/pointer";
 import {
   complete,
@@ -228,8 +229,10 @@ function ArgumentDialog<T>({
           </DialogBody>
           <DialogFooter>
             <Button type="submit" disabled={opening}>
-              {opening && <Spinner data-icon="inline-start" />}
-              Insert
+              {opening && (
+                <Spinner data-icon="inline-start" aria-label={t(($) => $.common.loading)} />
+              )}
+              {t(($) => $.mcp.insert)}
             </Button>
           </DialogFooter>
         </form>
@@ -272,7 +275,11 @@ export function McpPicker<T>({
   useEffect(() => {
     if (open) {
       list().then(setEntries, (error: unknown) =>
-        toast.add({ type: "error", title: `${label} failed`, description: errorMessage(error) }),
+        toast.add({
+          type: "error",
+          title: t(($) => $.mcp.loadFailed, { label }),
+          description: errorMessage(error),
+        }),
       );
     }
   }, [open, label]);
@@ -317,8 +324,10 @@ export function McpPicker<T>({
         </Hint>
         {/* focusing the search on touch screens would cover the list with the keyboard */}
         <ComboboxContent anchor={anchor} initialFocus={!isTouchScreen()}>
-          <ComboboxInput showTrigger={false} placeholder={`Search ${label}`} />
-          <ComboboxEmpty>{entries === undefined ? "Loading…" : "Nothing found."}</ComboboxEmpty>
+          <ComboboxInput showTrigger={false} placeholder={t(($) => $.mcp.search, { label })} />
+          <ComboboxEmpty>
+            {t(($) => (entries === undefined ? $.common.loading : $.mcp.empty))}
+          </ComboboxEmpty>
           <ComboboxList>
             {(entry: PickerEntry<T>) => (
               <ComboboxItem key={entry.key} value={entry}>

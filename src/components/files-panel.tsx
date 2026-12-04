@@ -25,16 +25,10 @@ import {
   SidebarMenuItem,
   SidebarMenuSkeleton,
 } from "@/components/ui/sidebar";
+import { byteSize, dateTime, t } from "@/i18n";
 import { dataURL, imageFormat, isImageName, preloadConverter } from "@/lib/convert";
 import { addFile, deleteFiles, watchFiles } from "@/lib/files";
-import { downloadFile, formatTime } from "@/lib/utils";
-
-const sizeFormat = new Intl.NumberFormat(undefined, {
-  notation: "compact",
-  style: "unit",
-  unit: "byte",
-  unitDisplay: "narrow",
-});
+import { downloadFile } from "@/lib/utils";
 
 /** The stored files, refreshed whenever the app or a tool changes them. */
 function useFiles(): File[] | undefined {
@@ -70,7 +64,7 @@ export function FilesPanel() {
       <SidebarHeader>
         <Button variant="outline" onClick={() => input.current?.click()}>
           <UploadIcon />
-          Upload files
+          {t(($) => $.files.upload)}
         </Button>
         <input
           ref={input}
@@ -91,20 +85,17 @@ export function FilesPanel() {
               <EmptyMedia variant="icon">
                 <FolderOpenIcon />
               </EmptyMedia>
-              <EmptyTitle>No files</EmptyTitle>
-              <EmptyDescription>
-                Upload or drop images, documents or text files. Files written by the model also
-                appear here.
-              </EmptyDescription>
+              <EmptyTitle>{t(($) => $.files.empty)}</EmptyTitle>
+              <EmptyDescription>{t(($) => $.files.emptyHint)}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (
           <SidebarGroup>
             <SelectableGroupLabel
-              label="Files"
+              label={t(($) => $.common.files)}
               selection={selection}
               action={{
-                label: "Download",
+                label: t(($) => $.common.download),
                 icon: <DownloadIcon />,
                 run: (selected) => {
                   for (const file of selected) {
@@ -156,10 +147,10 @@ const FileItem = memo(function FileItem({
         {isImageName(file.name) ? <ImageIcon /> : <FileTextIcon />}
         <span className="truncate">{file.name}</span>
       </SidebarMenuButton>
-      <SidebarItemMenu label="File actions">
+      <SidebarItemMenu label={t(($) => $.files.actions)}>
         <DropdownMenuItem onClick={() => downloadFile(file.name, file)}>
           <DownloadIcon />
-          Download
+          {t(($) => $.common.download)}
         </DropdownMenuItem>
         <DeleteMenuItem onDelete={() => void deleteFiles([file.name])} />
       </SidebarItemMenu>
@@ -191,7 +182,7 @@ function FilePreview({ file, onClose }: { file: File; onClose: () => void }) {
         <DialogHeader>
           <DialogTitle>{file.name}</DialogTitle>
           <DialogDescription>
-            {sizeFormat.format(file.size)} · {formatTime(file.lastModified)}
+            {byteSize.format(file.size)} · {dateTime.format(file.lastModified)}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>

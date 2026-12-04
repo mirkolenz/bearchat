@@ -4,6 +4,7 @@ import type { FileUIPart } from "ai";
 import { Dexie } from "dexie";
 import { useEffect, useState } from "react";
 
+import { t } from "@/i18n";
 import { db } from "@/lib/db";
 
 const protocol = "bearchat-blob:";
@@ -35,7 +36,7 @@ export async function loadBlob(url: string): Promise<Blob> {
   const data = hash && (pending.get(hash) ?? (await db.blobs.get(hash))?.data);
 
   if (!hash || !data) {
-    throw new Error(`Missing content: ${url}`);
+    throw new Error(t(($) => $.errors.missingContent, { url }));
   }
 
   return data;

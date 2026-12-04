@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { t } from "@/i18n";
 import { config } from "@/lib/config";
 import { type Session, rememberedBaseURL, signIn } from "@/lib/connection";
 import { errorMessage } from "@/lib/utils";
@@ -40,7 +41,7 @@ export function Login({ error: initialError, onSignIn }: LoginProps) {
         <FieldGroup>
           {config.baseURL === undefined && (
             <Field>
-              <FieldLabel htmlFor="base-url">Server URL</FieldLabel>
+              <FieldLabel htmlFor="base-url">{t(($) => $.common.serverURL)}</FieldLabel>
               <Input
                 id="base-url"
                 type="url"
@@ -53,13 +54,11 @@ export function Login({ error: initialError, onSignIn }: LoginProps) {
                 value={baseURL}
                 onChange={(event) => setBaseURL(event.target.value)}
               />
-              <FieldDescription>
-                An OpenAI-compatible endpoint, including the /v1 suffix.
-              </FieldDescription>
+              <FieldDescription>{t(($) => $.login.serverURLHint)}</FieldDescription>
             </Field>
           )}
           <Field>
-            <FieldLabel htmlFor="token">Token</FieldLabel>
+            <FieldLabel htmlFor="token">{t(($) => $.login.token)}</FieldLabel>
             <Input
               id="token"
               type="password"
@@ -73,9 +72,7 @@ export function Login({ error: initialError, onSignIn }: LoginProps) {
               onChange={(event) => setToken(event.target.value)}
             />
             <FieldDescription>
-              {config.auth === "cookie"
-                ? "Stored in a secure cookie that scripts cannot read."
-                : "Kept in this tab only and cleared when it closes."}
+              {t(($) => $.login[config.auth === "cookie" ? "tokenCookie" : "tokenSession"])}
             </FieldDescription>
           </Field>
           {error && (
@@ -84,8 +81,10 @@ export function Login({ error: initialError, onSignIn }: LoginProps) {
             </Alert>
           )}
           <Button type="submit" disabled={pending}>
-            {pending && <Spinner data-icon="inline-start" />}
-            Sign in
+            {pending && (
+              <Spinner data-icon="inline-start" aria-label={t(($) => $.common.loading)} />
+            )}
+            {t(($) => $.login.signIn)}
           </Button>
           {/* data stays in the browser while signed out, where the settings are out of reach */}
           <FieldSeparator />

@@ -19,6 +19,7 @@ import {
 } from "ai";
 import { z } from "zod";
 
+import { t } from "@/i18n";
 import { blobHash, loadBlob } from "@/lib/blobs";
 import { metadataSchema } from "@/lib/schemas";
 import type { Connection } from "@/lib/connection";
@@ -263,13 +264,16 @@ export function messageText(message: ChatMessage): string {
 export function deriveTitle(messages: readonly ChatMessage[]): string {
   const first = messages.find((message) => message.role === "user");
   const text = first ? messageText(first).replaceAll(/\s+/g, " ").trim() : "";
-  return text.length > 60 ? `${text.slice(0, 60)}…` : text || "New chat";
+  return text.length > 60 ? `${text.slice(0, 60)}…` : text || t(($) => $.common.newChat);
 }
 
 export function toMarkdown(messages: ChatMessage[]): string {
   return messages
     .map((message) => {
-      const author = message.role === "user" ? "User" : (message.metadata?.model ?? "Assistant");
+      const author =
+        message.role === "user"
+          ? t(($) => $.chat.user)
+          : (message.metadata?.model ?? t(($) => $.chat.assistant));
       return `## ${author}\n\n${messageText(message)}`;
     })
     .join("\n\n");

@@ -11,6 +11,7 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { useConfirm } from "@/hooks/use-confirm";
+import { t } from "@/i18n";
 
 /** The items selected in a list for bulk actions, which is only selectable after start is called. */
 export function useSelection<T>(items: readonly T[], keyOf: (item: T) => string) {
@@ -72,7 +73,7 @@ export function SelectableGroupLabel<T>({
       <>
         <SidebarGroupLabel>{label}</SidebarGroupLabel>
         {total > 0 && (
-          <Hint label="Select">
+          <Hint label={t(($) => $.selection.select)}>
             <SidebarGroupAction onClick={selection.start}>
               <ListChecksIcon />
             </SidebarGroupAction>
@@ -85,13 +86,13 @@ export function SelectableGroupLabel<T>({
   return (
     <div className="sticky top-0 z-10 flex h-8 shrink-0 items-center gap-0.5 bg-sidebar pl-2">
       <Checkbox
-        aria-label="Select all"
+        aria-label={t(($) => $.selection.selectAll)}
         disabled={total === 0}
         checked={total > 0 && selected.length === total}
         onCheckedChange={selection.setAll}
       />
       <SidebarGroupLabel className="flex-1 truncate px-2">
-        {selected.length} selected
+        {t(($) => $.selection.selected, { count: selected.length })}
       </SidebarGroupLabel>
       <Hint label={action.label}>
         <Button
@@ -105,10 +106,10 @@ export function SelectableGroupLabel<T>({
       </Hint>
       {deletion.confirming ? (
         <Button variant="destructive" size="sm" onClick={deletion.click}>
-          Confirm
+          {t(($) => $.common.confirm)}
         </Button>
       ) : (
-        <Hint label="Delete">
+        <Hint label={t(($) => $.common.delete)}>
           <Button
             variant="ghost"
             size="icon-sm"
@@ -119,7 +120,7 @@ export function SelectableGroupLabel<T>({
           </Button>
         </Hint>
       )}
-      <Hint label="Done">
+      <Hint label={t(($) => $.common.done)}>
         <Button variant="ghost" size="icon-sm" onClick={selection.stop}>
           <XIcon />
         </Button>

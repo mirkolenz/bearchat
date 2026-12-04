@@ -1,10 +1,10 @@
 import { tool } from "ai";
 import { z } from "zod";
 
+import { dateTime } from "@/i18n";
 import type { ChatMessage } from "@/lib/chat";
 import { listThreads, loadTranscript, loadTranscripts, type Transcript } from "@/lib/threads";
 import { rangeSchema, sliceRange } from "@/lib/tools/range";
-import { formatTime } from "@/lib/utils";
 
 const excerptLength = 300;
 const maxExcerpts = 3;
@@ -57,7 +57,7 @@ function searchTranscript(
   return {
     id: thread.id,
     title: thread.title,
-    updated: formatTime(thread.updatedAt),
+    updated: dateTime.format(thread.updatedAt),
     messages: messages.length,
     excerpts: excerpts.slice(0, maxExcerpts),
   };

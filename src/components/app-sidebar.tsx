@@ -36,6 +36,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { t } from "@/i18n";
 import { toMarkdown } from "@/lib/chat";
 import { config } from "@/lib/config";
 import { signOut } from "@/lib/connection";
@@ -44,7 +45,7 @@ import { openTemporaryThread, openThread, useTarget } from "@/lib/route";
 import { downloadFile } from "@/lib/utils";
 
 // shortcuts use ⌘ on Apple devices and Ctrl elsewhere
-const modifier = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl";
+const modifier = navigator.platform.startsWith("Mac") ? "⌘" : t(($) => $.app.controlKey);
 
 export function AppSidebar({ canSignOut }: { canSignOut: boolean }) {
   // loaded before the first render, so the list never shows placeholders on startup
@@ -98,8 +99,8 @@ export function AppSidebar({ canSignOut }: { canSignOut: boolean }) {
             {config.title}
           </div>
           <TabsList className="w-full">
-            <TabsTrigger value="chats">Chats</TabsTrigger>
-            <TabsTrigger value="files">Files</TabsTrigger>
+            <TabsTrigger value="chats">{t(($) => $.common.chats)}</TabsTrigger>
+            <TabsTrigger value="files">{t(($) => $.common.files)}</TabsTrigger>
           </TabsList>
         </SidebarHeader>
         <TabsContent value="chats" className="flex min-h-0 flex-col">
@@ -108,7 +109,7 @@ export function AppSidebar({ canSignOut }: { canSignOut: boolean }) {
               <SidebarMenuItem>
                 <SidebarMenuButton onClick={() => openThread()}>
                   <SquarePenIcon />
-                  New chat
+                  {t(($) => $.common.newChat)}
                 </SidebarMenuButton>
                 {/* shortcuts need a keyboard, which touch screens usually lack */}
                 <SidebarMenuBadge className="pointer-coarse:hidden">
@@ -122,7 +123,7 @@ export function AppSidebar({ canSignOut }: { canSignOut: boolean }) {
               <SidebarMenuItem>
                 <SidebarMenuButton onClick={openTemporaryThread}>
                   <GhostIcon />
-                  Temporary chat
+                  {t(($) => $.common.temporaryChat)}
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
@@ -130,8 +131,8 @@ export function AppSidebar({ canSignOut }: { canSignOut: boolean }) {
               <InputGroupInput
                 ref={search}
                 type="search"
-                aria-label="Search chats"
-                placeholder="Search chats"
+                aria-label={t(($) => $.sidebar.searchChats)}
+                placeholder={t(($) => $.sidebar.searchChats)}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -146,10 +147,10 @@ export function AppSidebar({ canSignOut }: { canSignOut: boolean }) {
           <SidebarContent>
             <SidebarGroup>
               <SelectableGroupLabel
-                label="Chats"
+                label={t(($) => $.common.chats)}
                 selection={selection}
                 action={{
-                  label: "Export",
+                  label: t(($) => $.common.export),
                   icon: <DownloadIcon />,
                   run: (selected) => void downloadBackup(selected.map((thread) => thread.id)),
                 }}
@@ -208,14 +209,14 @@ const ThreadItem = memo(function ThreadItem({ id, title, active }: ThreadItemPro
       <SidebarMenuButton isActive={active} onClick={() => openThread(id)}>
         <span className="truncate">{title}</span>
       </SidebarMenuButton>
-      <SidebarItemMenu label="Chat actions">
+      <SidebarItemMenu label={t(($) => $.sidebar.chatActions)}>
         <DropdownMenuItem onClick={() => setRenaming(true)}>
           <PencilIcon />
-          Rename
+          {t(($) => $.sidebar.rename)}
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => void exportMarkdown()}>
           <FileDownIcon />
-          Export as Markdown
+          {t(($) => $.sidebar.exportMarkdown)}
         </DropdownMenuItem>
         <DeleteMenuItem onDelete={() => void deleteThreads([id])} />
       </SidebarItemMenu>
@@ -248,18 +249,18 @@ function RenameDialog({ id, title: initial, onClose }: RenameDialogProps) {
       <DialogPanel>
         <form onSubmit={submit} className="contents">
           <DialogHeader>
-            <DialogTitle>Rename chat</DialogTitle>
+            <DialogTitle>{t(($) => $.sidebar.renameChat)}</DialogTitle>
           </DialogHeader>
           <DialogBody>
             <Input
-              aria-label="Title"
+              aria-label={t(($) => $.sidebar.title)}
               enterKeyHint="done"
               value={title}
               onChange={(event) => setTitle(event.target.value)}
             />
           </DialogBody>
           <DialogFooter>
-            <Button type="submit">Save</Button>
+            <Button type="submit">{t(($) => $.common.save)}</Button>
           </DialogFooter>
         </form>
       </DialogPanel>
@@ -275,7 +276,7 @@ function SettingsMenu({ canSignOut }: { canSignOut: boolean }) {
       <SidebarMenuItem>
         <SidebarMenuButton onClick={() => setEditing(true)}>
           <SettingsIcon />
-          Settings
+          {t(($) => $.common.settings)}
         </SidebarMenuButton>
         {editing && <SettingsDialog onClose={() => setEditing(false)} />}
       </SidebarMenuItem>
@@ -284,7 +285,7 @@ function SettingsMenu({ canSignOut }: { canSignOut: boolean }) {
           {/* a fresh start, so that nothing of the session stays in memory, such as the shown chat */}
           <SidebarMenuButton onClick={() => void signOut().then(() => location.reload())}>
             <LogOutIcon />
-            Sign out
+            {t(($) => $.sidebar.signOut)}
           </SidebarMenuButton>
         </SidebarMenuItem>
       )}

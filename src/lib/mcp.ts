@@ -7,6 +7,7 @@ import {
 import type { FileUIPart, TextUIPart, Tool, ToolSet } from "ai";
 import { z } from "zod";
 
+import { t } from "@/i18n";
 import { storeFile } from "@/lib/blobs";
 import { convertFile } from "@/lib/convert";
 import { requestInput } from "@/lib/elicitation";
@@ -316,7 +317,7 @@ function resourcePart({ name, uri, mimeType, text, blob }: ResourceContents): Pr
     return convertedPart(Uint8Array.fromBase64(blob), name ?? uri, mimeType);
   }
 
-  throw new Error(`${name ?? uri} has no content`);
+  throw new Error(t(($) => $.errors.noContent, { name: name ?? uri }));
 }
 
 export async function readResource(server: McpServer, uri: string): Promise<FileUIPart[]> {

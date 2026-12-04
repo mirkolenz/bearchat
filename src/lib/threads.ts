@@ -2,6 +2,7 @@ import { isFileUIPart, isToolUIPart, safeValidateUIMessages, validateUIMessages 
 import { Dexie, liveQuery } from "dexie";
 import type { z } from "zod";
 
+import { t } from "@/i18n";
 import { blobHash, loadBlob, persistBlobs, storeBlob } from "@/lib/blobs";
 import { type ChatMessage, denyApprovals, deriveTitle, messageText } from "@/lib/chat";
 import { dataURL } from "@/lib/convert";
@@ -356,7 +357,7 @@ export async function importThreads(data: unknown): Promise<number> {
         validated.map((message) =>
           mapContentURLsAsync(message, async (url) => {
             if (URL.parse(url)?.protocol !== "data:") {
-              throw new Error(`The chat "${thread.title}" has content that is not embedded`);
+              throw new Error(t(($) => $.errors.notEmbedded, { title: thread.title }));
             }
 
             return storeBlob(await (await fetch(url)).blob());

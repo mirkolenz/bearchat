@@ -1,4 +1,5 @@
 import { toast } from "@/components/ui/toast";
+import { t } from "@/i18n";
 import { convertFile } from "@/lib/convert";
 import { errorMessage, settleConcurrently } from "@/lib/utils";
 
@@ -16,7 +17,7 @@ export async function convertFiles(selected: Iterable<File>): Promise<File[]> {
 
     toast.add({
       type: "error",
-      title: `${files[index].name} was not added`,
+      title: t(($) => $.files.notAdded, { name: files[index].name }),
       description: errorMessage(result.reason),
     });
     return [];

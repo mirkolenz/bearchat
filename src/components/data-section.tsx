@@ -10,6 +10,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { useConfirm } from "@/hooks/use-confirm";
+import { t } from "@/i18n";
 import { jsonSchema } from "@/lib/schemas";
 import { errorMessage } from "@/lib/utils";
 
@@ -27,7 +28,7 @@ const actions = {
   import: async (file: File) => {
     const { importThreads } = await import("@/lib/threads");
     const count = await importThreads(jsonSchema.parse(await file.text()));
-    return `Imported ${count} chats`;
+    return t(($) => $.data.imported, { count });
   },
   reset: async () => {
     await (await import("@/lib/reset")).resetApp();
@@ -58,8 +59,8 @@ export function DataSection() {
     <>
       <Field orientation="responsive">
         <FieldContent>
-          <FieldLabel>Chats</FieldLabel>
-          <FieldDescription>Exports and imports all chats with their attachments.</FieldDescription>
+          <FieldLabel>{t(($) => $.common.chats)}</FieldLabel>
+          <FieldDescription>{t(($) => $.data.chatsHint)}</FieldDescription>
         </FieldContent>
         <div className="flex gap-2">
           <Button
@@ -70,7 +71,7 @@ export function DataSection() {
             onClick={() => perform(actions.export)}
           >
             <DownloadIcon />
-            Export
+            {t(($) => $.common.export)}
           </Button>
           <Button
             type="button"
@@ -80,7 +81,7 @@ export function DataSection() {
             onClick={() => importInput.current?.click()}
           >
             <UploadIcon />
-            Import
+            {t(($) => $.common.import)}
           </Button>
         </div>
         <input
@@ -101,10 +102,8 @@ export function DataSection() {
       </Field>
       <Field orientation="responsive">
         <FieldContent>
-          <FieldLabel>Reset</FieldLabel>
-          <FieldDescription>
-            Deletes all chats, files and settings in this browser and signs out.
-          </FieldDescription>
+          <FieldLabel>{t(($) => $.data.reset)}</FieldLabel>
+          <FieldDescription>{t(($) => $.data.resetHint)}</FieldDescription>
         </FieldContent>
         <Button
           type="button"
@@ -114,7 +113,7 @@ export function DataSection() {
           onClick={reset.click}
         >
           <RotateCcwIcon />
-          {reset.confirming ? "Confirm reset" : "Reset app"}
+          {t(($) => $.data[reset.confirming ? "confirmReset" : "resetApp"])}
         </Button>
       </Field>
       {status.message && <FieldDescription>{status.message}</FieldDescription>}

@@ -24,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
+import { t } from "@/i18n";
 import { type InputRequest, useInputRequest } from "@/lib/elicitation";
 
 // The restricted JSON Schema of elicitation forms: a flat object of primitive and enum properties.
@@ -138,10 +139,10 @@ function selectionError(data: FormData, key: string, property: Property): string
   const { minItems = 0, maxItems = Infinity } = property;
 
   if (count < minItems) {
-    return `Select at least ${minItems}`;
+    return t(($) => $.inputRequest.minItems, { count: minItems });
   }
 
-  return count > maxItems ? `Select at most ${maxItems}` : undefined;
+  return count > maxItems ? t(($) => $.inputRequest.maxItems, { count: maxItems }) : undefined;
 }
 
 function PropertyField({
@@ -198,7 +199,9 @@ function PropertyField({
           <FieldLabel htmlFor={id}>{label}</FieldLabel>
           {options.length > 0 ? (
             <NativeSelect id={id} name={name} required={required} defaultValue={property.default}>
-              {!required && <NativeSelectOption value="">None</NativeSelectOption>}
+              {!required && (
+                <NativeSelectOption value="">{t(($) => $.inputRequest.none)}</NativeSelectOption>
+              )}
               {options.map((option) => (
                 <NativeSelectOption key={option.value} value={option.value}>
                   {option.label}
@@ -284,7 +287,7 @@ function RequestForm({ request }: { request: InputRequest }) {
   return (
     <form onSubmit={submit} className="contents">
       <DialogHeader>
-        <DialogTitle>{request.server} asks for input</DialogTitle>
+        <DialogTitle>{t(($) => $.inputRequest.title, { server: request.server })}</DialogTitle>
         <DialogDescription className="whitespace-pre-wrap">{request.message}</DialogDescription>
       </DialogHeader>
       <DialogBody>
@@ -301,9 +304,7 @@ function RequestForm({ request }: { request: InputRequest }) {
             ))}
           </FieldGroup>
         ) : (
-          <p className="text-sm text-destructive">
-            The server requested input in an unsupported format.
-          </p>
+          <p className="text-sm text-destructive">{t(($) => $.inputRequest.unsupported)}</p>
         )}
       </DialogBody>
       <DialogFooter>
@@ -312,10 +313,10 @@ function RequestForm({ request }: { request: InputRequest }) {
           variant="outline"
           onClick={() => request.respond({ action: "decline" })}
         >
-          Decline
+          {t(($) => $.inputRequest.decline)}
         </Button>
         <Button type="submit" disabled={!form.success}>
-          Submit
+          {t(($) => $.inputRequest.submit)}
         </Button>
       </DialogFooter>
     </form>

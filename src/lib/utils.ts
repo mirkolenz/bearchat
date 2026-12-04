@@ -16,18 +16,9 @@ export function namedError(name: string, message: string): Error {
   return Object.assign(new Error(message), { name });
 }
 
-export const compactNumber = new Intl.NumberFormat(undefined, { notation: "compact" });
 /** The current time in milliseconds since the Unix epoch, the form timestamps are stored in. */
 export function now(): number {
   return Temporal.Now.instant().epochMilliseconds;
-}
-
-/** Formats a stored timestamp in the user's language and time zone. */
-export function formatTime(epochMilliseconds: number): string {
-  return Temporal.Instant.fromEpochMilliseconds(epochMilliseconds).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
 }
 
 /** The seconds between two stored timestamps. */

@@ -21,6 +21,7 @@ import {
   ToastViewport,
   toast,
 } from "@/components/ui/toast";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 const icons: Record<string, { icon: LucideIcon; className?: string }> = {
@@ -59,7 +60,7 @@ function ToastList() {
             <ToastDescription className="select-text wrap-anywhere" />
           </div>
           <ToastAction />
-          <ToastClose />
+          <ToastClose aria-label={t(($) => $.app.closeNotification)} />
         </ToastContent>
       </Toast>
     );

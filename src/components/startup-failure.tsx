@@ -4,6 +4,7 @@ import { CenteredPage } from "@/components/centered-page";
 import { DataSection } from "@/components/data-section";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { FieldGroup } from "@/components/ui/field";
+import { t } from "@/i18n";
 import { errorMessage } from "@/lib/utils";
 
 export function renderStartupFailure(container: HTMLElement, error: unknown) {
@@ -12,7 +13,7 @@ export function renderStartupFailure(container: HTMLElement, error: unknown) {
     <CenteredPage title="BearChat">
       <FieldGroup>
         <Alert variant="destructive">
-          <AlertTitle>Failed to start</AlertTitle>
+          <AlertTitle>{t(($) => $.app.startupFailed)}</AlertTitle>
           <AlertDescription className="whitespace-pre-line wrap-anywhere">
             {errorMessage(error)}
           </AlertDescription>

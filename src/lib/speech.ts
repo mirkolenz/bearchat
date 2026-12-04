@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
+import { t } from "@/i18n";
+
 const language = new Intl.Locale(navigator.language).language;
 
 /** Reads text aloud with an on-device voice when the browser offers one. */
@@ -21,7 +23,7 @@ const supported = "SpeechRecognition" in window && "available" in SpeechRecognit
 /** Downloads the language pack if needed, checked on demand since the check itself may download it. */
 async function prepareDictation() {
   if ((await SpeechRecognition.available(options)) === "unavailable") {
-    throw new Error(`On-device dictation is not available for ${navigator.language}`);
+    throw new Error(t(($) => $.errors.dictationUnavailable, { language: navigator.language }));
   }
 
   await SpeechRecognition.install(options);

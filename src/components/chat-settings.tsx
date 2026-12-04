@@ -29,27 +29,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Hint } from "@/components/hint";
 import { InputGroupButton } from "@/components/ui/input-group";
+import { t } from "@/i18n";
 import type { Model } from "@/lib/connection";
 import { isTouchScreen } from "@/lib/pointer";
 import type { Settings } from "@/lib/settings";
 import { executionModes, reasoningLevels } from "@/lib/schemas";
-
-const reasoningLabels: Record<Settings["reasoning"], string> = {
-  "provider-default": "Default",
-  none: "Off",
-  minimal: "Minimal",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra high",
-  max: "Max",
-};
-
-const modeLabels: Record<Settings["mode"], string> = {
-  allow: "Allow all",
-  ask: "Ask first",
-  deny: "Read-only",
-};
 
 const modeIcons: Record<Settings["mode"], LucideIcon> = {
   allow: ShieldOffIcon,
@@ -81,8 +65,8 @@ export function ModelPicker({
       </ComboboxTrigger>
       {/* focusing the search on touch screens would cover the list with the keyboard */}
       <ComboboxContent className="min-w-72" initialFocus={!isTouchScreen()}>
-        <ComboboxInput showTrigger={false} placeholder="Search models" />
-        <ComboboxEmpty>No models found.</ComboboxEmpty>
+        <ComboboxInput showTrigger={false} placeholder={t(($) => $.options.searchModels)} />
+        <ComboboxEmpty>{t(($) => $.options.noModels)}</ComboboxEmpty>
         <ComboboxList>
           {(id: string) => (
             <ComboboxItem key={id} value={id}>
@@ -99,23 +83,23 @@ export function ModelPicker({
 interface Option<T extends string> {
   label: string;
   values: readonly T[];
-  labels: Record<T, string>;
+  valueLabel: (value: T) => string;
   icon: LucideIcon;
   // values with their own icon
   icons?: Record<T, LucideIcon>;
 }
 
 export const reasoningOption: Option<Settings["reasoning"]> = {
-  label: "Reasoning",
+  label: t(($) => $.options.reasoning),
   values: reasoningLevels,
-  labels: reasoningLabels,
+  valueLabel: (value) => t(($) => $.options.reasoningLevels[value]),
   icon: BrainIcon,
 };
 
 export const modeOption: Option<Settings["mode"]> = {
-  label: "MCP tools",
+  label: t(($) => $.options.mode),
   values: executionModes,
-  labels: modeLabels,
+  valueLabel: (value) => t(($) => $.options.modes[value]),
   icon: ShieldIcon,
   icons: modeIcons,
 };
@@ -140,7 +124,7 @@ function OptionRadioGroup<T extends string>({ option, value, onChange }: OptionP
       <DropdownMenuLabel>{option.label}</DropdownMenuLabel>
       {option.values.map((candidate) => (
         <DropdownMenuRadioItem key={candidate} value={candidate}>
-          {option.labels[candidate]}
+          {option.valueLabel(candidate)}
         </DropdownMenuRadioItem>
       ))}
     </DropdownMenuRadioGroup>
@@ -157,7 +141,7 @@ export function OptionPicker<T extends string>({
 
   return (
     <DropdownMenu>
-      <Hint label={`${option.label}: ${option.labels[value]}`}>
+      <Hint label={`${option.label}: ${option.valueLabel(value)}`}>
         <DropdownMenuTrigger
           render={
             <InputGroupButton size="icon-xs" aria-label={option.label} className={className} />
@@ -183,7 +167,7 @@ export function OptionSubmenu<T extends string>(props: OptionProps<T>) {
       <DropdownMenuSubTrigger>
         <Icon />
         {option.label}
-        <span className="ml-auto text-muted-foreground">{option.labels[value]}</span>
+        <span className="ml-auto text-muted-foreground">{option.valueLabel(value)}</span>
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="w-40">
         <OptionRadioGroup {...props} />

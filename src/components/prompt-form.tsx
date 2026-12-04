@@ -45,6 +45,7 @@ import {
   InputGroupText,
   InputGroupTextarea,
 } from "@/components/ui/input-group";
+import { compactNumber, t } from "@/i18n";
 import { storeFile } from "@/lib/blobs";
 import type { Model } from "@/lib/connection";
 import { preloadConverter } from "@/lib/convert";
@@ -52,7 +53,7 @@ import { enabledServers, type PromptMessages } from "@/lib/mcp";
 import { hasHardwareKeyboard, isTouchScreen } from "@/lib/pointer";
 import { lockedSettings, type ResolvedSettings, type Settings } from "@/lib/settings";
 import { useDictation } from "@/lib/speech";
-import { cn, compactNumber } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 interface PromptFormProps {
   busy: boolean;
@@ -90,6 +91,7 @@ export function PromptForm({
   const [picker, setPicker] = useState<"resources" | "prompts">();
   const showMode = hasServers && !lockedSettings.has("mode");
   const showReasoning = !lockedSettings.has("reasoning");
+  const dictationLabel = t(($) => $.composer[dictation.listening ? "stopDictation" : "dictate"]);
   const context =
     contextLength !== undefined && contextUsed !== undefined
       ? `${compactNumber.format(contextUsed)} / ${compactNumber.format(contextLength)}`
@@ -192,8 +194,8 @@ export function PromptForm({
         <InputGroupTextarea
           // the on-screen keyboard would cover half of the screen right away
           autoFocus={!isTouchScreen()}
-          aria-label="Message"
-          placeholder="Send a message"
+          aria-label={t(($) => $.common.message)}
+          placeholder={t(($) => $.composer.placeholder)}
           enterKeyHint={hasHardwareKeyboard() ? "send" : "enter"}
           // leaves room for the chat while the on-screen keyboard is open
           className="max-h-[min(--spacing(64),calc(var(--viewport-height)*0.4))]"
@@ -206,31 +208,37 @@ export function PromptForm({
           {/* phones get one menu instead of a row of buttons, which would not fit */}
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<InputGroupButton size="icon-xs" aria-label="More" className="sm:hidden" />}
+              render={
+                <InputGroupButton
+                  size="icon-xs"
+                  aria-label={t(($) => $.composer.more)}
+                  className="sm:hidden"
+                />
+              }
             >
               <PlusIcon />
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" className="w-56">
               <DropdownMenuItem onClick={() => fileInput.current?.click()}>
                 <PaperclipIcon />
-                Attach files
+                {t(($) => $.common.attachFiles)}
               </DropdownMenuItem>
               {hasServers && (
                 <>
                   <DropdownMenuItem onClick={() => setPicker("resources")}>
                     <DatabaseIcon />
-                    MCP resources
+                    {t(($) => $.mcp.resources)}
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => setPicker("prompts")}>
                     <SquareSlashIcon />
-                    MCP prompts
+                    {t(($) => $.mcp.prompts)}
                   </DropdownMenuItem>
                 </>
               )}
               {dictation.supported && (
                 <DropdownMenuItem onClick={() => void dictation.toggle()}>
                   <MicIcon />
-                  {dictation.listening ? "Stop dictation" : "Dictate"}
+                  {dictationLabel}
                 </DropdownMenuItem>
               )}
               {(showReasoning || showMode) && <DropdownMenuSeparator />}
@@ -254,14 +262,14 @@ export function PromptForm({
                   {/* a label has to be inside a group */}
                   <DropdownMenuGroup>
                     <DropdownMenuLabel className="tabular-nums">
-                      Context used: {context}
+                      {t(($) => $.composer.contextUsed)}: {context}
                     </DropdownMenuLabel>
                   </DropdownMenuGroup>
                 </>
               )}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Hint label="Attach files">
+          <Hint label={t(($) => $.common.attachFiles)}>
             <InputGroupButton
               size="icon-xs"
               className="max-sm:hidden"
@@ -273,7 +281,7 @@ export function PromptForm({
           {hasServers && (
             <>
               <McpPicker
-                label="MCP resources"
+                label={t(($) => $.mcp.resources)}
                 icon={<DatabaseIcon />}
                 className="max-sm:hidden"
                 anchor={composer}
@@ -283,7 +291,7 @@ export function PromptForm({
                 onPick={(parts) => setFiles((current) => [...current, ...parts])}
               />
               <McpPicker
-                label="MCP prompts"
+                label={t(($) => $.mcp.prompts)}
                 icon={<SquareSlashIcon />}
                 className="max-sm:hidden"
                 anchor={composer}
@@ -306,7 +314,7 @@ export function PromptForm({
             }}
           />
           {dictation.supported && (
-            <Hint label={dictation.listening ? "Stop dictation" : "Dictate"}>
+            <Hint label={dictationLabel}>
               <InputGroupButton
                 size="icon-xs"
                 variant={dictation.listening ? "secondary" : "ghost"}
@@ -344,7 +352,7 @@ export function PromptForm({
           )}
           <span className="ml-auto" />
           {context && (
-            <Hint label="Context used">
+            <Hint label={t(($) => $.composer.contextUsed)}>
               <InputGroupText className="shrink-0 text-xs tabular-nums max-sm:hidden">
                 {context}
               </InputGroupText>
@@ -354,7 +362,7 @@ export function PromptForm({
             size="icon-sm"
             variant="default"
             className="shrink-0"
-            aria-label={busy ? "Stop" : "Send"}
+            aria-label={t(($) => (busy ? $.composer.stop : $.common.send))}
             type={busy ? "button" : "submit"}
             onClick={busy ? onStop : undefined}
           >

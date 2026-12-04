@@ -1,5 +1,6 @@
 // One conversion for everything the model reads from files, be it attachments, MCP resources or stored files:
 // images become downscaled JPEGs, documents Markdown, text stays text, and anything else is rejected.
+import { t } from "@/i18n";
 import type { DocumentResult } from "@/lib/convert-worker";
 import { decodeText } from "@/lib/utils";
 
@@ -38,7 +39,7 @@ async function convertDocument(bytes: Uint8Array<ArrayBuffer>): Promise<Document
       // e.g. if the worker cannot be loaded
       worker.addEventListener(
         "error",
-        (event) => reject(new Error(event.message || "The document converter failed to load")),
+        (event) => reject(new Error(event.message || t(($) => $.errors.converterLoad))),
         { signal: done.signal },
       );
       // the bytes are moved instead of copied, since the caller is done with them
@@ -80,7 +81,7 @@ async function downscale(file: File): Promise<File> {
   try {
     bitmap = await createImageBitmap(file);
   } catch {
-    throw new Error(`${file.name} is not an image`);
+    throw new Error(t(($) => $.errors.notImage, { name: file.name }));
   }
 
   const scale = Math.min(1, maxImageSide / Math.max(bitmap.width, bitmap.height));
@@ -92,7 +93,7 @@ async function downscale(file: File): Promise<File> {
   const context = canvas.getContext("2d");
 
   if (context === null) {
-    throw new Error("Images cannot be processed in this browser");
+    throw new Error(t(($) => $.errors.imagesUnsupported));
   }
 
   // JPEG has no transparency, so transparent areas become white instead of black
@@ -129,11 +130,11 @@ export async function convertFile(file: File): Promise<File> {
   const result = await convertDocument(bytes);
 
   if ("unsupported" in result) {
-    throw new Error(`${file.name} is not an image, document or text file`);
+    throw new Error(t(($) => $.errors.unsupportedFile, { name: file.name }));
   }
 
   if ("error" in result) {
-    throw new Error(`${file.name} could not be converted: ${result.error}`);
+    throw new Error(t(($) => $.errors.conversionFailed, { name: file.name, error: result.error }));
   }
 
   return textFile(withExtension(file.name, "md"), result.markdown);

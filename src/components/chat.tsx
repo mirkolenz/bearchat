@@ -26,6 +26,7 @@ import {
 import { toast } from "@/components/ui/toast";
 import { TraceLine, TraceTitle } from "@/components/ui/trace";
 import { useStableCallback } from "@/hooks/use-stable-callback";
+import { t } from "@/i18n";
 import { type ChatMessage, continueRequest, createTransport, settleToolCalls } from "@/lib/chat";
 import { config } from "@/lib/config";
 import type { Session } from "@/lib/connection";
@@ -42,7 +43,7 @@ const renderInterval = 50;
 const reportServerError: ServerErrorHandler = (server, error) =>
   toast.add({
     type: "error",
-    title: `The MCP server ${server} is unavailable`,
+    title: t(($) => $.chat.serverUnavailable, { server }),
     description: errorMessage(error),
   });
 
@@ -61,7 +62,7 @@ export function Thread({
     if (initial.skipped > 0) {
       toast.add({
         type: "error",
-        title: `${initial.skipped} messages of this chat could not be loaded`,
+        title: t(($) => $.chat.skipped, { count: initial.skipped }),
       });
     }
   }, [initial.skipped]);
@@ -77,8 +78,8 @@ export function Thread({
   const [save] = useState(() =>
     threadSaver(id, initial, (forkId) => {
       toast.add({
-        title: "This chat was changed in another tab",
-        description: "This tab continues in a copy, so that the replies of both are kept.",
+        title: t(($) => $.chat.changedElsewhere),
+        description: t(($) => $.chat.changedElsewhereHint),
       });
       openThread(forkId);
     }),
@@ -143,7 +144,7 @@ export function Thread({
   // They apply to the chat's current messages, which the rendered ones may lag behind.
   const change = (edit: (current: ChatMessage[]) => ChatMessage[]) => {
     if (busy) {
-      throw new Error("Wait for the reply to finish");
+      throw new Error(t(($) => $.chat.busy));
     }
 
     setMessages((current) => {
@@ -202,11 +203,13 @@ export function Thread({
                         <Logo className="size-full" />
                       )}
                     </EmptyMedia>
-                    <EmptyTitle>{temporary ? "Temporary chat" : config.title}</EmptyTitle>
+                    <EmptyTitle>
+                      {temporary ? t(($) => $.common.temporaryChat) : config.title}
+                    </EmptyTitle>
                     <EmptyDescription>
                       {temporary
-                        ? "This chat is not saved."
-                        : `Start chatting with ${settings.model}.`}
+                        ? t(($) => $.chat.temporaryHint)
+                        : t(($) => $.chat.start, { model: settings.model })}
                     </EmptyDescription>
                   </EmptyHeader>
                 </Empty>
@@ -236,24 +239,24 @@ export function Thread({
               {status === "submitted" && (
                 <MessageScrollerItem messageId="pending">
                   <TraceLine status="running">
-                    <TraceTitle>Processing</TraceTitle>
+                    <TraceTitle>{t(($) => $.chat.processing)}</TraceTitle>
                   </TraceLine>
                 </MessageScrollerItem>
               )}
               {error && (
                 <Alert variant="destructive">
-                  <AlertTitle>Request failed</AlertTitle>
+                  <AlertTitle>{t(($) => $.chat.requestFailed)}</AlertTitle>
                   <AlertDescription>{error.message}</AlertDescription>
                   <AlertAction>
                     <Button size="sm" variant="outline" onClick={() => void regenerate()}>
-                      Retry
+                      {t(($) => $.common.retry)}
                     </Button>
                   </AlertAction>
                 </Alert>
               )}
             </MessageScrollerContent>
           </MessageScrollerViewport>
-          <MessageScrollerButton />
+          <MessageScrollerButton aria-label={t(($) => $.app.scrollToEnd)} />
         </MessageScroller>
       </MessageScrollerProvider>
       <PromptForm

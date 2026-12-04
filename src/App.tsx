@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { toast } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { t } from "@/i18n";
 import { config } from "@/lib/config";
 import { canSignOut, type Session } from "@/lib/connection";
 import { openThread, type Route, usePage } from "@/lib/route";
@@ -26,7 +27,7 @@ export function renderApp(container: HTMLElement, startup: Startup) {
   window.addEventListener("unhandledrejection", (event) =>
     toast.add({
       type: "error",
-      title: "Something went wrong",
+      title: t(($) => $.app.unexpectedError),
       description: errorMessage(event.reason),
     }),
   );
@@ -106,10 +107,12 @@ function Header() {
 
   return (
     <header className="box-content flex h-12 shrink-0 items-center gap-1 px-2 pt-safe-0">
-      <SidebarTrigger />
+      <Hint label={t(($) => $.app.toggleSidebar)}>
+        <SidebarTrigger />
+      </Hint>
       {/* the sidebar with its new chat button is hidden */}
       {(isMobile || !open) && (
-        <Hint label="New chat">
+        <Hint label={t(($) => $.common.newChat)}>
           <Button variant="ghost" size="icon-sm" onClick={() => openThread()}>
             <SquarePenIcon />
           </Button>

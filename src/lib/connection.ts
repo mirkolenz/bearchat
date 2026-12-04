@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { t } from "@/i18n";
 import { config } from "@/lib/config";
 import { jsonSchema } from "@/lib/schemas";
 import { errorMessage } from "@/lib/utils";
@@ -40,7 +41,7 @@ const logoutPath = "auth/logout";
 const storedConnectionSchema = jsonSchema.pipe(connectionSchema);
 
 class UnauthorizedError extends Error {
-  override message = "The server rejected the token";
+  override message = t(($) => $.errors.tokenRejected);
 }
 
 /** Resolves a server URL relative to the page, since the AI SDK requires absolute URLs. */
@@ -48,12 +49,12 @@ function parseBaseURL(value: string): string {
   const url = new URL(value.trim(), document.baseURI);
 
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error("The server URL must use http or https");
+    throw new Error(t(($) => $.errors.urlProtocol));
   }
 
   // the AI SDK appends endpoint paths to the URL as text, which would end up in these
   if (url.search !== "" || url.hash !== "") {
-    throw new Error("The server URL cannot have a query or fragment");
+    throw new Error(t(($) => $.errors.urlQuery));
   }
 
   // a directory URL, so that endpoints such as `models` resolve below it
@@ -101,7 +102,7 @@ async function openSession(connection: Connection): Promise<Session> {
   }
 
   if (!response.ok) {
-    throw new Error(`Listing models failed with status ${response.status}`);
+    throw new Error(t(($) => $.errors.listModels, { status: response.status }));
   }
 
   const available = modelsSchema.parse(await response.json()).data;
@@ -110,14 +111,14 @@ async function openSession(connection: Connection): Promise<Session> {
     : available.toSorted((a, b) => a.id.localeCompare(b.id));
 
   if (models.length === 0) {
-    throw new Error("The server does not list any models");
+    throw new Error(t(($) => $.errors.noModels));
   }
 
   // a lock must never be ignored, so a locked model that is not served blocks the session
   const locked = config.locked.model;
 
   if (locked !== undefined && !models.some((model) => model.id === locked)) {
-    throw new Error(`The locked model ${locked} is not served`);
+    throw new Error(t(($) => $.errors.lockedModel, { model: locked }));
   }
 
   return { connection, models };
@@ -149,7 +150,7 @@ export async function signIn(serverURL: string, token: string): Promise<Session>
     }
 
     if (!response.ok) {
-      throw new Error(`Sign-in failed with status ${response.status}`);
+      throw new Error(t(($) => $.errors.signIn, { status: response.status }));
     }
 
     return openSession({ baseURL: fixedBaseURL });
@@ -176,7 +177,7 @@ export async function signOut(): Promise<void> {
     const response = await fetch(logoutPath, { method: "POST" });
 
     if (!response.ok) {
-      throw new Error(`Signing out failed with status ${response.status}`);
+      throw new Error(t(($) => $.errors.signOut, { status: response.status }));
     }
   }
 }
