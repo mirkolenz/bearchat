@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.1.0](https://github.com/mirkolenz/bearchat/compare/v1.0.9...v1.1.0) (2026-12-07)
+
+### Features
+
+* translate interface to german based on browser language ([4f55d25](https://github.com/mirkolenz/bearchat/commit/4f55d25a80d826b2657832589022517fdc73ad5c))
+
+### Bug Fixes
+
+* show readable validation errors ([f128185](https://github.com/mirkolenz/bearchat/commit/f12818504aaf2751486312052cdcebeba1b6e2e8))
+
 ## [1.0.9](https://github.com/mirkolenz/bearchat/compare/v1.0.8...v1.0.9) (2026-12-01)
 
 ### Bug Fixes
