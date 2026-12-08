@@ -2,6 +2,7 @@ import { type FileUIPart, isFileUIPart, isTextUIPart } from "ai";
 import {
   ArrowUpIcon,
   DatabaseIcon,
+  FoldVerticalIcon,
   MicIcon,
   PaperclipIcon,
   PlusIcon,
@@ -65,6 +66,8 @@ interface PromptFormProps {
   onSubmit: (text: string, files: FileUIPart[]) => void;
   // messages of an MCP prompt that precede the user's own turn
   onInsertMessages: (messages: PromptMessages) => void;
+  // summarizes the conversation, undefined if there is nothing to summarize
+  onCompact?: () => void;
   onStop: () => void;
 }
 
@@ -76,6 +79,7 @@ export function PromptForm({
   onSettingsChange,
   onSubmit,
   onInsertMessages,
+  onCompact,
   onStop,
 }: PromptFormProps) {
   const [text, setText] = useState("");
@@ -86,6 +90,7 @@ export function PromptForm({
     setText((current) => [current, spoken].filter(Boolean).join(" ")),
   );
   const { contextLength } = settings;
+  const summarizeLabel = t(($) => $.composer.summarize);
   const servers = enabledServers(settings);
   const hasServers = servers.length > 0;
   const [picker, setPicker] = useState<"resources" | "prompts">();
@@ -241,6 +246,12 @@ export function PromptForm({
                   {dictationLabel}
                 </DropdownMenuItem>
               )}
+              {onCompact && (
+                <DropdownMenuItem disabled={busy} onClick={onCompact}>
+                  <FoldVerticalIcon />
+                  {summarizeLabel}
+                </DropdownMenuItem>
+              )}
               {(showReasoning || showMode) && <DropdownMenuSeparator />}
               {showReasoning && (
                 <OptionSubmenu
@@ -351,6 +362,18 @@ export function PromptForm({
             />
           )}
           <span className="ml-auto" />
+          {onCompact && (
+            <Hint label={summarizeLabel}>
+              <InputGroupButton
+                size="icon-xs"
+                className="max-sm:hidden"
+                disabled={busy}
+                onClick={onCompact}
+              >
+                <FoldVerticalIcon />
+              </InputGroupButton>
+            </Hint>
+          )}
           {context && (
             <Hint label={t(($) => $.composer.contextUsed)}>
               <InputGroupText className="shrink-0 text-xs tabular-nums max-sm:hidden">

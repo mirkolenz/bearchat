@@ -1,6 +1,8 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import {
+  APICallError,
   type ChatTransport,
+  convertToModelMessages,
   type DynamicToolUIPart,
   type Experimental_DownloadFunction,
   type FileUIPart,
@@ -84,11 +86,15 @@ export function settleToolCalls(message: ChatMessage): ChatMessage {
   });
 }
 
-/** Why a reply ended early, undefined if it ended normally, failed, or was stopped by the user. */
+/**
+ * Why a reply ended early, undefined if it ended normally, failed, or was stopped by the user.
+ * The context length tells a reply stopped at the context limit from one stopped at the step limit.
+ */
 export function stopReason(
   message: ChatMessage,
-): "length" | "content-filter" | "tool-calls" | "noAnswer" | "other" | undefined {
-  const { finishReason: reason, stoppedBy } = message.metadata ?? {};
+  contextLength?: number,
+): "length" | "content-filter" | "tool-calls" | "contextFull" | "noAnswer" | "other" | undefined {
+  const { finishReason: reason, stoppedBy, contextTokens } = message.metadata ?? {};
 
   switch (reason) {
     case undefined:
@@ -102,7 +108,11 @@ export function stopReason(
     }
     // the agent also ends with tool calls when they wait for approval
     case "tool-calls":
-      return stoppedBy === "stop-condition" ? reason : undefined;
+      if (stoppedBy !== "stop-condition") {
+        return undefined;
+      }
+
+      return isContextFull(contextTokens, contextLength) ? "contextFull" : reason;
     case "length":
     case "content-filter":
       return reason;
@@ -113,6 +123,65 @@ export function stopReason(
 
 // the default of 20 steps cuts off longer tasks with the file tools
 export const maxSteps = 100;
+// the share of the context window at which the conversation is summarized,
+// which leaves the rest for the summary
+const compactionThreshold = 0.9;
+// automatic summaries that a reply may continue after, so a task that keeps filling the context ends
+const maxCompactionsPerTurn = 3;
+// how often a summary is tried again without the last part of the conversation when it does not fit
+const summaryRetries = 3;
+
+/** Whether a request of this many tokens fills the context window up to the point of summarizing it. */
+function isContextFull(tokens: number | undefined, contextLength: number | undefined): boolean {
+  return (
+    tokens !== undefined &&
+    contextLength !== undefined &&
+    tokens >= contextLength * compactionThreshold
+  );
+}
+
+export function isCheckpoint(message: ChatMessage): boolean {
+  return message.metadata?.checkpoint === true;
+}
+
+/** The messages that requests send: the last checkpoint and the ones after it. */
+function sinceCheckpoint(messages: readonly ChatMessage[]): ChatMessage[] {
+  return messages.slice(Math.max(messages.findLastIndex(isCheckpoint), 0));
+}
+
+/** Whether to summarize after the last reply, and whether that reply continues since the context limit stopped it. */
+export function compactionAfter(
+  messages: readonly ChatMessage[],
+  settings: ResolvedSettings,
+): { resume: boolean } | undefined {
+  const reply = messages.at(-1);
+  const { contextTokens, stoppedBy } = reply?.metadata ?? {};
+
+  if (
+    reply?.role !== "assistant" ||
+    stoppedBy === "approval" ||
+    !isContextFull(contextTokens, settings.contextLength)
+  ) {
+    return undefined;
+  }
+
+  const turn = messages.slice(
+    messages.findLastIndex((message) => message.role === "user" && !isCheckpoint(message)),
+  );
+  return turn.filter(isCheckpoint).length < maxCompactionsPerTurn
+    ? { resume: stoppedBy === "stop-condition" }
+    : undefined;
+}
+
+export function checkpointMessage(summary: string): ChatMessage {
+  return {
+    id: crypto.randomUUID(),
+    role: "user",
+    parts: [{ type: "text", text: summary }],
+    metadata: { createdAt: now(), checkpoint: true },
+  };
+}
+
 const approvals = {
   allow: "approved",
   ask: "user-approval",
@@ -164,6 +233,14 @@ async function textFilePart(part: FileUIPart): Promise<TextUIPart> {
  * the stamps never change, so servers can reuse the cached prefix.
  */
 async function modelMessage(message: ChatMessage): Promise<ChatMessage> {
+  if (isCheckpoint(message)) {
+    const intro: TextUIPart = {
+      type: "text",
+      text: "The earlier conversation was summarized to fit the context window. Continue from this summary.\n\n",
+    };
+    return { ...message, parts: [intro, ...message.parts] };
+  }
+
   const parts = await Promise.all(
     message.parts.map(async (part) =>
       isFileUIPart(part) && part.mediaType === "text/plain" ? textFilePart(part) : part,
@@ -185,11 +262,15 @@ async function modelMessage(message: ChatMessage): Promise<ChatMessage> {
   return { ...message, parts: [stamp, ...parts] };
 }
 
+// a reply, one that extends the last assistant message, or a summary of the conversation
+type AgentMode = "reply" | "continue" | "summarize";
+
+/** The agent of a request in the given mode. */
 async function createAgent(
   connection: Connection,
   settings: ResolvedSettings,
   threadId: string,
-  continuing: boolean,
+  mode: AgentMode,
   onServerError: ServerErrorHandler,
 ) {
   const { tools, approved, instructions } = await createTools(settings, threadId, onServerError);
@@ -205,7 +286,7 @@ async function createAgent(
     transformRequestBody: (body) => ({
       ...body,
       ...settings.requestBody,
-      ...(continuing ? continuation : {}),
+      ...(mode === "continue" ? continuation : {}),
     }),
   });
 
@@ -216,11 +297,35 @@ async function createAgent(
     tools,
     // sorted by name, so the tool definitions stay a stable part of the cached prompt prefix
     toolOrder: [],
-    stopWhen: isStepCount(maxSteps),
+    // a summary keeps the tools in the prompt, but must not call them
+    toolChoice: mode === "summarize" ? "none" : undefined,
+    stopWhen:
+      mode === "summarize"
+        ? isStepCount(1)
+        : [
+            isStepCount(maxSteps),
+            // ends the loop between steps, so that the conversation is summarized and the reply continues
+            ({ steps }) => isContextFull(steps.at(-1)?.usage.totalTokens, settings.contextLength),
+          ],
     experimental_download: blobDownloader(),
     toolApproval: ({ toolCall }) =>
       approved.has(toolCall.toolName) ? "approved" : approvals[settings.mode],
   });
+}
+
+/** The agent and messages of a request, shared by replies and summaries so servers reuse the cached prefix. */
+function prepareRequest(
+  connection: Connection,
+  settings: ResolvedSettings,
+  threadId: string,
+  mode: AgentMode,
+  messages: readonly ChatMessage[],
+  onServerError: ServerErrorHandler,
+) {
+  return Promise.all([
+    createAgent(connection, settings, threadId, mode, onServerError),
+    Promise.all(sinceCheckpoint(messages).map(modelMessage)),
+  ]);
 }
 
 /** Builds the agent per request, so it always uses the current settings and tools. */
@@ -234,17 +339,14 @@ export function createTransport(
     sendMessages: async (options) => {
       const settings = currentSettings();
       let waiting = true;
-      // the attachments are read while the MCP servers are reached
-      const [agent, prepared] = await Promise.all([
-        createAgent(
-          connection,
-          settings,
-          threadId,
-          continueSchema.safeParse(options.body).success,
-          onServerError,
-        ),
-        Promise.all(options.messages.map(modelMessage)),
-      ]);
+      const [agent, prepared] = await prepareRequest(
+        connection,
+        settings,
+        threadId,
+        continueSchema.safeParse(options.body).success ? "continue" : "reply",
+        options.messages,
+        onServerError,
+      );
       // the user approved the calls for the server that requested them,
       // which may no longer be the server of the tool with that name
       const messages = prepared.map((message) =>
@@ -290,6 +392,119 @@ export function createTransport(
   };
 }
 
+const summaryInstruction = [
+  "Summarize the conversation so far, so that it can continue from your summary alone.",
+  "Separate the completed work and decisions from the remaining work.",
+  "Keep the requests, constraints and preferences of the user,",
+  "and the data, names, code and references needed to continue.",
+  "Reply with the summary only.",
+].join(" ");
+
+/**
+ * Splits the conversation before its last parts, which step boundaries do not count as, since they hold no content.
+ * A message that the split cuts continues in the omitted ones.
+ */
+function splitLastParts(
+  messages: readonly ChatMessage[],
+  count: number,
+): [kept: ChatMessage[], omitted: ChatMessage[]] {
+  const starts = messages.flatMap(({ parts }, index) =>
+    parts.flatMap((part, cut) => (part.type === "step-start" ? [] : [{ index, cut }])),
+  );
+  const start = starts.at(Math.max(starts.length - count, 0));
+
+  if (start === undefined) {
+    return [[...messages], []];
+  }
+
+  const { index, cut } = start;
+  const message = messages[index];
+  return [
+    [
+      ...messages.slice(0, index),
+      ...(cut > 0 ? [{ ...message, parts: message.parts.slice(0, cut) }] : []),
+    ],
+    [{ ...message, parts: message.parts.slice(cut) }, ...messages.slice(index + 1)],
+  ];
+}
+
+/**
+ * Summarizes the conversation since the last checkpoint, retrying without its last parts if it does not fit,
+ * which a second request then folds into the summary, so that it covers the whole conversation.
+ */
+export async function summarize(
+  connection: Connection,
+  settings: ResolvedSettings,
+  threadId: string,
+  messages: readonly ChatMessage[],
+  onServerError: ServerErrorHandler,
+  abortSignal: AbortSignal,
+): Promise<string> {
+  const [agent, prepared] = await prepareRequest(
+    connection,
+    settings,
+    threadId,
+    "summarize",
+    messages,
+    onServerError,
+  );
+
+  const incomplete = () => new Error(t(($) => $.errors.summaryIncomplete));
+  // the summary, or undefined if it was cut off at the token limit
+  const generate = async (messages: ChatMessage[]): Promise<string | undefined> => {
+    const prompt = await convertToModelMessages(messages, { tools: agent.tools });
+    const { text, finishReason } = await agent.generate({
+      prompt: [...prompt, { role: "user", content: summaryInstruction }],
+      abortSignal,
+    });
+
+    if (finishReason === "stop" && text.trim() !== "") {
+      return text.trim();
+    }
+
+    if (finishReason === "length") {
+      return undefined;
+    }
+
+    throw incomplete();
+  };
+
+  for (let dropped = 0; dropped <= summaryRetries; dropped += 1) {
+    const [kept, omitted] = splitLastParts(prepared, dropped);
+
+    if (kept.length === 0) {
+      throw incomplete();
+    }
+
+    // a summary cut off at the token limit, or a prompt that vLLM rejects with this status
+    // since it exceeds the context window, is tried again with less
+    const summary = await generate(kept).catch((error: unknown) => {
+      if (APICallError.isInstance(error) && error.statusCode === 400 && dropped < summaryRetries) {
+        return undefined;
+      }
+
+      throw error;
+    });
+
+    if (summary === undefined) {
+      continue;
+    }
+
+    const folded =
+      omitted.length === 0
+        ? summary
+        : await generate([await modelMessage(checkpointMessage(summary)), ...omitted]);
+
+    if (folded === undefined) {
+      throw incomplete();
+    }
+
+    return folded;
+  }
+
+  throw incomplete();
+}
+
 export function messageText(message: ChatMessage): string {
   return message.parts
     .filter(isTextUIPart)
@@ -305,6 +520,7 @@ export function deriveTitle(messages: readonly ChatMessage[]): string {
 
 export function toMarkdown(messages: ChatMessage[]): string {
   return messages
+    .filter((message) => !isCheckpoint(message))
     .map((message) => {
       const author =
         message.role === "user"

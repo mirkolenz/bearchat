@@ -4,7 +4,13 @@ import type { z } from "zod";
 
 import { t } from "@/i18n";
 import { blobHash, loadBlob, persistBlobs, storeBlob } from "@/lib/blobs";
-import { type ChatMessage, denyApprovals, deriveTitle, messageText } from "@/lib/chat";
+import {
+  type ChatMessage,
+  denyApprovals,
+  deriveTitle,
+  isCheckpoint,
+  messageText,
+} from "@/lib/chat";
 import { dataURL } from "@/lib/convert";
 import { db, type MessageRow, type Thread } from "@/lib/db";
 import { backupSchema, chatSettingsSchema, metadataSchema, threadSchema } from "@/lib/schemas";
@@ -227,10 +233,10 @@ export interface Transcript {
   messages: { role: ChatMessage["role"]; text: string }[];
 }
 
-/** The text of a chat's messages without their attachments, skipping messages without text. */
+/** The text of a chat's messages without their attachments, skipping summaries and messages without text. */
 function toTranscript(thread: Thread, rows: MessageRow[]): Transcript {
   const messages = rows.flatMap((row) => {
-    const text = messageText(row);
+    const text = isCheckpoint(row) ? "" : messageText(row);
     return text ? [{ role: row.role, text }] : [];
   });
   return { thread, messages };

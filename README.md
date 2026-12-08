@@ -17,6 +17,9 @@ It runs entirely in the browser, so any static file server can host it.
 - User messages start with the time they were sent, which keeps the system prompt free of changing values, so servers can reuse the cached prompt prefix.
 - MCP servers over the stateless protocol revision 2026-07-28: tools, server instructions, resources and resource templates attached from the paperclip and converted like attachments, prompts inserted with `/`, completions for their arguments, and forms when a server asks for input.
 - Token usage, generation speed and context usage per reply.
+- Compaction like in Claude Code: once a reply fills 90% of the context window, which the server reports as `max_model_len` or `context_length`, the model summarizes the conversation into a checkpoint, and requests send only the checkpoint and the messages after it.
+  A reply that fills the context while it uses tools stops between two steps and continues from the summary, up to three times per message.
+  The summary can also be requested manually, and deleting it sends the earlier messages again.
 - Chats are stored in IndexedDB, and can be searched, exported and imported.
   Messages reference binary content such as attachments and images in tool results, which is stored once per content and only sent to the model as part of a request.
   Exports embed their attachments and follow `backup.schema.json`, and temporary chats are never stored.

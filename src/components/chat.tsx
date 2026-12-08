@@ -5,7 +5,14 @@ import { useEffect, useState } from "react";
 
 import { ChatMessageView, CopyButton } from "@/components/chat-message";
 import { Logo } from "@/components/logo";
-import { isReplying, openChat, persistChat, showChat, stopChat } from "@/components/open-chats";
+import {
+  compactChat,
+  isReplying,
+  openChat,
+  persistChat,
+  showChat,
+  stopChat,
+} from "@/components/open-chats";
 import { PromptForm } from "@/components/prompt-form";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -29,7 +36,7 @@ import { toast } from "@/components/ui/toast";
 import { TraceLine, TraceTitle } from "@/components/ui/trace";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { t } from "@/i18n";
-import { type ChatMessage, continueRequest } from "@/lib/chat";
+import { type ChatMessage, continueRequest, isCheckpoint } from "@/lib/chat";
 import { config } from "@/lib/config";
 import type { Session } from "@/lib/connection";
 import { errorReport } from "@/lib/errors";
@@ -71,9 +78,14 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
 
   const { messages, setMessages, sendMessage, regenerate, status, error, addToolApprovalResponse } =
     useChat({ chat: open.chat, throttle: renderInterval });
-  const busy = isReplying(status);
-  const contextUsed = messages.findLast((message) => message.role === "assistant")?.metadata
-    ?.contextTokens;
+  const compaction = open.compaction.useValue();
+  const replying = isReplying(status);
+  const busy = replying || compaction !== undefined;
+  // a checkpoint replaces the history, whose size is known again after the next reply
+  const contextUsed = messages.findLast(
+    (message) => message.role === "assistant" || isCheckpoint(message),
+  )?.metadata?.contextTokens;
+  const last = messages.at(-1);
 
   // Changes apply to the user settings, and chat-scoped keys are also stored with the chat.
   const changeSettings = (patch: Partial<Settings>) => {
@@ -177,6 +189,7 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
                     streaming={status === "streaming" && index === messages.length - 1}
                     busy={busy}
                     last={index === messages.length - 1}
+                    contextLength={settings.contextLength}
                     onRetry={retry}
                     onContinue={continueReply}
                     onEdit={edit}
@@ -186,10 +199,12 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
                   />
                 </MessageScrollerItem>
               ))}
-              {status === "submitted" && (
+              {(status === "submitted" || (compaction !== undefined && !replying)) && (
                 <MessageScrollerItem messageId="pending">
                   <TraceLine status="running">
-                    <TraceTitle>{t(($) => $.chat.processing)}</TraceTitle>
+                    <TraceTitle>
+                      {t(($) => (replying ? $.chat.processing : $.chat.summarizing))}
+                    </TraceTitle>
                   </TraceLine>
                 </MessageScrollerItem>
               )}
@@ -207,6 +222,9 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
         onSettingsChange={changeSettings}
         onSubmit={(text, files) => send(text, files)}
         onInsertMessages={insert}
+        onCompact={
+          last === undefined || isCheckpoint(last) ? undefined : () => void compactChat(open, false)
+        }
         onStop={() => stopChat(open)}
       />
     </>

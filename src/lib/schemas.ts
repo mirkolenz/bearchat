@@ -142,6 +142,8 @@ export const metadataSchema = z
     contextTokens: tokens.optional(),
     finishReason: z.enum(finishReasons).optional(),
     stoppedBy: z.enum(stopCauses).optional(),
+    // a summary of the messages before it, which requests send in their place
+    checkpoint: z.literal(true).optional(),
   })
   .optional();
 

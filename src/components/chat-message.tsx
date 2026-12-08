@@ -15,6 +15,7 @@ import {
   CopyIcon,
   FastForwardIcon,
   FileTextIcon,
+  FoldVerticalIcon,
   GitForkIcon,
   PencilIcon,
   RefreshCwIcon,
@@ -64,7 +65,7 @@ import {
 } from "@/components/ui/trace";
 import { compactNumber, decimalNumber, secondsDuration, t } from "@/i18n";
 import { useBlobURL } from "@/lib/blobs";
-import { type ChatMessage, maxSteps, messageText, stopReason } from "@/lib/chat";
+import { type ChatMessage, isCheckpoint, maxSteps, messageText, stopReason } from "@/lib/chat";
 import { speak } from "@/lib/speech";
 import { type ContentResult, contentResultSchema } from "@/lib/tools/content";
 import { cn, now, secondsBetween } from "@/lib/utils";
@@ -75,6 +76,8 @@ interface ChatMessageViewProps {
   streaming: boolean;
   busy: boolean;
   last: boolean;
+  // the tokens at which the conversation is summarized, which tells why a reply stopped
+  contextLength?: number;
   onRetry: (messageId: string) => void;
   onContinue: () => void;
   onEdit: (messageId: string, text: string, files: FileUIPart[]) => void;
@@ -89,6 +92,7 @@ export const ChatMessageView = memo(function ChatMessageView({
   streaming,
   busy,
   last,
+  contextLength,
   onRetry,
   onContinue,
   onEdit,
@@ -100,7 +104,11 @@ export const ChatMessageView = memo(function ChatMessageView({
   const isUser = message.role === "user";
   const files = message.parts.filter(isFileUIPart);
   const text = messageText(message);
-  const stopped = isUser || streaming ? undefined : stopReason(message);
+  const stopped = isUser || streaming ? undefined : stopReason(message, contextLength);
+
+  if (isCheckpoint(message)) {
+    return <Checkpoint summary={text} busy={busy} onDelete={() => onDelete(message.id)} />;
+  }
 
   if (editing) {
     return (
@@ -434,6 +442,32 @@ function Reasoning({ part, streaming }: { part: ReasoningUIPart; streaming: bool
         />
         <TraceCollapsibleContent>
           <Markdown streaming={running}>{part.text}</Markdown>
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    </Trace>
+  );
+}
+
+interface CheckpointProps {
+  summary: string;
+  busy: boolean;
+  onDelete: () => void;
+}
+
+/** The summary that replaces the messages before it in requests, which deleting it sends again. */
+function Checkpoint({ summary, busy, onDelete }: CheckpointProps) {
+  return (
+    <Trace>
+      <TraceCollapsible>
+        <TraceHeader icon={<FoldVerticalIcon />} title={t(($) => $.message.checkpoint)} />
+        <TraceCollapsibleContent className="flex flex-col gap-2">
+          <Markdown streaming={false}>{summary}</Markdown>
+          <div className="flex gap-1">
+            <CopyButton text={summary} />
+            <Action label={t(($) => $.message.deleteCheckpoint)} disabled={busy} onClick={onDelete}>
+              <Trash2Icon />
+            </Action>
+          </div>
         </TraceCollapsibleContent>
       </TraceCollapsible>
     </Trace>
