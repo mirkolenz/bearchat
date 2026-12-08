@@ -3,21 +3,26 @@ import {
   APICallError,
   type ChatTransport,
   convertToModelMessages,
-  type DynamicToolUIPart,
+  createAgentUIStream,
   type Experimental_DownloadFunction,
+  type Experimental_Steering,
+  type Experimental_SteeringMessageUIPart,
+  experimental_createSteering,
   type FileUIPart,
-  DirectChatTransport,
   getToolName,
+  type InferUIMessageChunk,
   isFileUIPart,
   isReasoningUIPart,
   isTextUIPart,
   isStepCount,
   isToolUIPart,
+  lastAssistantMessageIsCompleteWithApprovalResponses,
+  lastAssistantMessageIsCompleteWithToolCalls,
   ToolLoopAgent,
-  type ToolUIPart,
   type UIMessage,
   type TextUIPart,
   type Tool,
+  type ToolSet,
   type UITools,
 } from "ai";
 import { z } from "zod";
@@ -29,11 +34,16 @@ import type { Connection } from "@/lib/connection";
 import { encodeError } from "@/lib/errors";
 import { type ServerErrorHandler, toolServer } from "@/lib/mcp";
 import type { ResolvedSettings } from "@/lib/settings";
+import { enabledSkillCatalog, skillContent } from "@/lib/skills";
+import type { Notice } from "@/lib/tasks";
 import { createTools } from "@/lib/tools";
+import type { ToolPart } from "@/lib/tools/calls";
+import { limitToolResults } from "@/lib/tools/limits";
+import { loadedSkills } from "@/lib/tools/skills";
 import { memoize, now } from "@/lib/utils";
 
 export type ChatMessage = UIMessage<z.infer<typeof metadataSchema>, never, UITools>;
-type ToolPart = ToolUIPart<UITools> | DynamicToolUIPart;
+type Metadata = NonNullable<ChatMessage["metadata"]>;
 
 /** Maps the tool calls of a message, which stays the same object if none changed, so saves skip it. */
 function mapToolCalls(
@@ -65,25 +75,65 @@ export function denyApprovals(
 }
 
 /**
- * Ends the tool calls that a stopped or failed reply left unfinished,
+ * Ends the tool calls that a stopped or failed reply left unfinished, or the questions that the user did not answer,
  * which the next request could not continue otherwise.
  */
-export function settleToolCalls(message: ChatMessage): ChatMessage {
+export function settleToolCalls(
+  message: ChatMessage,
+  reason = "The reply stopped before the tool finished",
+): ChatMessage {
   return mapToolCalls(message, (part) => {
     switch (part.state) {
       // the call is incomplete, so there is nothing to report
       case "input-streaming":
         return undefined;
       case "input-available":
-        return {
-          ...part,
-          state: "output-error",
-          errorText: "The reply stopped before the tool finished",
-        };
+        return { ...part, state: "output-error", errorText: reason };
+      // tools yield preliminary outputs that hold as results if the reply stops, see createAgentTools
+      case "output-available":
+        return part.preliminary === true ? { ...part, preliminary: false } : part;
       default:
         return part;
     }
   });
+}
+
+/**
+ * What the tool calls of a reply that ended wait for: approvals, or answers to questions,
+ * which tools without an execute function such as ask_user expect from the user.
+ */
+export function awaitedInput(message: ChatMessage | undefined): "approval" | "input" | undefined {
+  if (
+    replyToolCalls(message).some(
+      (part) => part.state === "approval-requested" || part.state === "approval-responded",
+    )
+  ) {
+    return "approval";
+  }
+
+  return awaitsAnswers(message) ? "input" : undefined;
+}
+
+/** Whether the tool calls of a reply that ended wait for answers to questions, also if others wait for approvals. */
+export function awaitsAnswers(message: ChatMessage | undefined): boolean {
+  return replyToolCalls(message).some((part) => part.state === "input-available");
+}
+
+/** The tool calls of a reply, none for other messages. */
+export function replyToolCalls(message: ChatMessage | undefined): ToolPart[] {
+  return message?.role === "assistant" ? message.parts.filter(isToolUIPart) : [];
+}
+
+/**
+ * Whether the reply continues on its own, since the user approved, denied or answered all of its pending tool calls.
+ * Replies that a stop condition ended also end with complete tool calls, so answers only count after questions.
+ */
+export function isResolvedByUser(messages: ChatMessage[]): boolean {
+  return (
+    lastAssistantMessageIsCompleteWithApprovalResponses({ messages }) ||
+    (messages.at(-1)?.metadata?.stoppedBy === "tool-without-execute" &&
+      lastAssistantMessageIsCompleteWithToolCalls({ messages }))
+  );
 }
 
 /**
@@ -149,6 +199,21 @@ function sinceCheckpoint(messages: readonly ChatMessage[]): ChatMessage[] {
   return messages.slice(Math.max(messages.findLastIndex(isCheckpoint), 0));
 }
 
+/** The messages since the last message of the user, which start with it. */
+function currentTurn(messages: readonly ChatMessage[]): ChatMessage[] {
+  return messages.slice(
+    Math.max(
+      messages.findLastIndex((message) => message.role === "user" && !isCheckpoint(message)),
+      0,
+    ),
+  );
+}
+
+/** The steps that the replies of the current turn took, which share the step limit once a summary continues them. */
+function turnSteps(messages: readonly ChatMessage[]): number {
+  return currentTurn(messages).reduce((sum, message) => sum + (message.metadata?.steps ?? 0), 0);
+}
+
 /** Whether to summarize after the last reply, and whether that reply continues since the context limit stopped it. */
 export function compactionAfter(
   messages: readonly ChatMessage[],
@@ -159,27 +224,25 @@ export function compactionAfter(
 
   if (
     reply?.role !== "assistant" ||
-    stoppedBy === "approval" ||
+    // the reply waits for the user, which a summary after it would cut off
+    awaitedInput(reply) !== undefined ||
     !isContextFull(contextTokens, settings.contextLength)
   ) {
     return undefined;
   }
 
-  const turn = messages.slice(
-    messages.findLastIndex((message) => message.role === "user" && !isCheckpoint(message)),
-  );
-  return turn.filter(isCheckpoint).length < maxCompactionsPerTurn
-    ? { resume: stoppedBy === "stop-condition" }
+  return currentTurn(messages).filter(isCheckpoint).length < maxCompactionsPerTurn
+    ? { resume: stoppedBy === "stop-condition" && turnSteps(messages) < maxSteps }
     : undefined;
 }
 
-export function checkpointMessage(summary: string): ChatMessage {
-  return {
-    id: crypto.randomUUID(),
-    role: "user",
-    parts: [{ type: "text", text: summary }],
-    metadata: { createdAt: now(), checkpoint: true },
-  };
+/** The summary of the messages, which carries the skills they loaded, see modelMessage. */
+export function checkpointMessage(
+  summary: string,
+  summarized: readonly ChatMessage[],
+): ChatMessage {
+  const skills = loadedSkills(sinceCheckpoint(summarized));
+  return userMessage(summary, [], { checkpoint: true, ...(skills.length > 0 ? { skills } : {}) });
 }
 
 const approvals = {
@@ -190,15 +253,23 @@ const approvals = {
 
 // lets vLLM extend the last assistant message when a reply is continued
 const continuation = { continue_final_message: true, add_generation_prompt: false };
-export const continueRequest = { body: { continue: true } };
-const continueSchema = z.object({ continue: z.literal(true) });
+// requests that extend the last assistant message, or that summarize the conversation instead of replying
+export const continueRequest = { body: { mode: "continue" } };
+export const summarizeRequest = { body: { mode: "summarize" } };
+const requestSchema = z.object({ mode: z.enum(["continue", "summarize"]) });
 
 /**
  * Takes only configured text, so the prompt is identical across requests and servers reuse
  * the cached prefix. The time is part of the user messages instead, see modelMessage.
  */
-function systemPrompt(instructions: string, serverInstructions: string[]): string {
-  return [instructions, ...serverInstructions].filter(Boolean).join("\n\n");
+function systemPrompt(instructions: readonly string[]): string {
+  return instructions.filter(Boolean).join("\n\n");
+}
+
+/** How a chat takes part in subagents: the tools that start them, and for a subagent, the preamble of its instructions. */
+export interface AgentContext {
+  tools: ToolSet;
+  preamble?: string;
 }
 
 /**
@@ -226,19 +297,42 @@ async function textFilePart(part: FileUIPart): Promise<TextUIPart> {
   };
 }
 
+/** The time a user message was sent, which starts it, see modelMessage. */
+function stampPart(sentAt: number): TextUIPart {
+  const sent = Temporal.Instant.fromEpochMilliseconds(sentAt).toZonedDateTimeISO(
+    Temporal.Now.timeZoneId(),
+  );
+  // English, so that the stamps of earlier messages do not change with the browser's language
+  const time = sent.toLocaleString("en-US", { dateStyle: "full", timeStyle: "short" });
+  // templates such as Qwen's join text parts without a separator
+  return { type: "text", text: `[Sent ${time}, ${sent.timeZoneId}]\n\n` };
+}
+
 /**
  * Prepares a message for the model. Text attachments are inlined, since OpenAI-compatible servers
  * only accept media files. User messages start with the time they were sent, which tells the model
  * the current time and how much time passed in between. Unlike a time in the system prompt,
  * the stamps never change, so servers can reuse the cached prefix.
  */
-async function modelMessage(message: ChatMessage): Promise<ChatMessage> {
+async function modelMessage(
+  message: ChatMessage,
+  settings: ResolvedSettings,
+): Promise<ChatMessage> {
   if (isCheckpoint(message)) {
     const intro: TextUIPart = {
       type: "text",
       text: "The earlier conversation was summarized to fit the context window. Continue from this summary.\n\n",
     };
-    return { ...message, parts: [intro, ...message.parts] };
+    // the skills loaded before the summary stay loaded, as far as they still exist and are enabled
+    const names = message.metadata?.skills ?? [];
+    const skills = names.length > 0 ? (await enabledSkillCatalog(settings))?.skills : undefined;
+    const loaded = names.flatMap((name) => {
+      const skill = skills?.get(name);
+      return skill === undefined
+        ? []
+        : [{ type: "text" as const, text: `\n\n${skillContent(skill)}` }];
+    });
+    return { ...message, parts: [intro, ...message.parts, ...loaded] };
   }
 
   const parts = await Promise.all(
@@ -247,33 +341,30 @@ async function modelMessage(message: ChatMessage): Promise<ChatMessage> {
     ),
   );
   const sentAt = message.role === "user" ? message.metadata?.createdAt : undefined;
-
-  if (sentAt === undefined) {
-    return { ...message, parts };
-  }
-
-  const sent = Temporal.Instant.fromEpochMilliseconds(sentAt).toZonedDateTimeISO(
-    Temporal.Now.timeZoneId(),
-  );
-  // English, so that the stamps of earlier messages do not change with the browser's language
-  const time = sent.toLocaleString("en-US", { dateStyle: "full", timeStyle: "short" });
-  // templates such as Qwen's join text parts without a separator
-  const stamp: TextUIPart = { type: "text", text: `[Sent ${time}, ${sent.timeZoneId}]\n\n` };
-  return { ...message, parts: [stamp, ...parts] };
+  return { ...message, parts: sentAt === undefined ? parts : [stampPart(sentAt), ...parts] };
 }
 
 // a reply, one that extends the last assistant message, or a summary of the conversation
 type AgentMode = "reply" | "continue" | "summarize";
 
-/** The agent of a request in the given mode. */
+/** The agent of a request in the given mode, given the skills that the conversation loaded and the steps it may take. */
 async function createAgent(
   connection: Connection,
   settings: ResolvedSettings,
   threadId: string,
   mode: AgentMode,
   onServerError: ServerErrorHandler,
+  skills: readonly string[],
+  steps: number,
+  agents: AgentContext,
 ) {
-  const { tools, approved, instructions } = await createTools(settings, threadId, onServerError);
+  const { tools, approved, instructions } = await createTools(
+    settings,
+    threadId,
+    onServerError,
+    skills,
+    agents,
+  );
   const provider = createOpenAICompatible({
     name: "bearchat",
     baseURL: connection.baseURL,
@@ -292,9 +383,13 @@ async function createAgent(
 
   return new ToolLoopAgent({
     model: provider.chatModel(settings.model),
-    instructions: systemPrompt(settings.instructions, instructions),
+    instructions: systemPrompt([agents.preamble ?? "", settings.instructions, ...instructions]),
     reasoning: settings.reasoning,
     tools,
+    // built from the step's messages, which keeps the messages steered into the reply
+    prepareStep: ({ messages }) => ({
+      messages: limitToolResults(messages, settings.contextLength),
+    }),
     // sorted by name, so the tool definitions stay a stable part of the cached prompt prefix
     toolOrder: [],
     // a summary keeps the tools in the prompt, but must not call them
@@ -303,14 +398,43 @@ async function createAgent(
       mode === "summarize"
         ? isStepCount(1)
         : [
-            isStepCount(maxSteps),
+            isStepCount(steps),
             // ends the loop between steps, so that the conversation is summarized and the reply continues
             ({ steps }) => isContextFull(steps.at(-1)?.usage.totalTokens, settings.contextLength),
           ],
     experimental_download: blobDownloader(),
     toolApproval: ({ toolCall }) =>
-      approved.has(toolCall.toolName) ? "approved" : approvals[settings.mode],
+      approved.has(toolCall.toolName) ? "not-applicable" : approvals[settings.mode],
   });
+}
+
+/** A function that steers a message into a running reply, which resolves whether the model received it. */
+export type Steer = (message: ChatMessage, interrupt: boolean) => Promise<boolean>;
+
+/**
+ * Steers the text of messages into the reply of the steering, keeping the notices among them,
+ * which the reply adds to its metadata, see createTransport.
+ * They are stamped like user messages, since the SDK treats a message that changes later as removed.
+ */
+function steerer(steering: Experimental_Steering, notices: Map<string, Notice>): Steer {
+  return async (message, interrupt) => {
+    const notice = message.metadata?.notice;
+
+    if (notice !== undefined) {
+      notices.set(message.id, notice);
+    }
+
+    // the part of the reply that keeps the message has no metadata, so the stamp is one of its parts
+    const parts = [
+      stampPart(message.metadata?.createdAt ?? now()),
+      ...message.parts.filter(isTextUIPart),
+    ];
+    const outcome = await steering.steer(
+      { role: "user", content: parts.map(({ text }) => ({ type: "text", text })) },
+      { id: message.id, interrupt },
+    );
+    return outcome.type === "delivered";
+  };
 }
 
 /** The agent and messages of a request, shared by replies and summaries so servers reuse the cached prefix. */
@@ -321,31 +445,75 @@ function prepareRequest(
   mode: AgentMode,
   messages: readonly ChatMessage[],
   onServerError: ServerErrorHandler,
+  agents: AgentContext,
 ) {
+  const sent = sinceCheckpoint(messages);
+  const last = messages.at(-1);
+  // a reply that continues after a summary takes the steps that its turn has left
+  const steps =
+    last !== undefined && isCheckpoint(last)
+      ? Math.max(maxSteps - turnSteps(messages), 1)
+      : maxSteps;
   return Promise.all([
-    createAgent(connection, settings, threadId, mode, onServerError),
-    Promise.all(sinceCheckpoint(messages).map(modelMessage)),
+    createAgent(
+      connection,
+      settings,
+      threadId,
+      mode,
+      onServerError,
+      loadedSkills(sent),
+      steps,
+      agents,
+    ),
+    Promise.all(sent.map((message) => modelMessage(message, settings))),
   ]);
+}
+
+/** What a chat does around its requests, see createTransport. */
+interface TransportHooks {
+  settings: () => ResolvedSettings;
+  agents: () => AgentContext;
+  onServerError: ServerErrorHandler;
+  // called when a request starts
+  onRequest: () => void;
+  // receives the steering of a reply once it runs, which other messages join
+  onSteer: (steer: Steer) => void;
+  // summarizes the conversation for a request that asks for it, see summarizeRequest
+  onSummarize: (signal?: AbortSignal) => Promise<unknown>;
 }
 
 /** Builds the agent per request, so it always uses the current settings and tools. */
 export function createTransport(
   connection: Connection,
-  currentSettings: () => ResolvedSettings,
   threadId: string,
-  onServerError: ServerErrorHandler,
+  hooks: TransportHooks,
 ): ChatTransport<ChatMessage> {
   return {
-    sendMessages: async (options) => {
-      const settings = currentSettings();
-      let waiting = true;
+    sendMessages: async ({ messages: sent, body, abortSignal }) => {
+      hooks.onRequest();
+      const settings = hooks.settings();
+      const requested = requestSchema.safeParse(body).data?.mode;
+
+      const last = sent.at(-1);
+
+      // automatic requests repeat the body, so one after a summary replies instead
+      if (requested === "summarize" && last !== undefined && !isCheckpoint(last)) {
+        await hooks.onSummarize(abortSignal);
+        // the summary is a message of its own, so the request streams nothing
+        return new ReadableStream<InferUIMessageChunk<ChatMessage>>({
+          start: (controller) => controller.close(),
+        });
+      }
+
+      const mode = requested === "continue" && last?.role === "assistant" ? "continue" : "reply";
       const [agent, prepared] = await prepareRequest(
         connection,
         settings,
         threadId,
-        continueSchema.safeParse(options.body).success ? "continue" : "reply",
-        options.messages,
-        onServerError,
+        mode,
+        sent,
+        hooks.onServerError,
+        hooks.agents(),
       );
       // the user approved the calls for the server that requested them,
       // which may no longer be the server of the tool with that name
@@ -355,8 +523,16 @@ export function createTransport(
           return toolServer(part.toolMetadata) !== toolServer(tool?.metadata);
         }),
       );
-      const transport = new DirectChatTransport({
+      const steering = experimental_createSteering();
+      // the steered messages that report the end of a task, which the reply keeps in its metadata
+      const notices = new Map<string, Notice>();
+      let waiting = true;
+      let steps = 0;
+      const stream = await createAgentUIStream({
         agent,
+        uiMessages: messages,
+        abortSignal,
+        experimental_steering: steering,
         onError: encodeError,
         messageMetadata: ({ part }) => {
           switch (part.type) {
@@ -370,9 +546,14 @@ export function createTransport(
               }
 
               return undefined;
+            case "steering-message": {
+              const notice = notices.get(part.id);
+              return notice === undefined ? undefined : { notices: { [part.id]: notice } };
+            }
             // each step sends the whole conversation, so the last one tells how much of the context it fills
             case "finish-step":
-              return { contextTokens: part.usage.totalTokens };
+              steps += 1;
+              return { contextTokens: part.usage.totalTokens, steps };
             case "finish":
               return {
                 finishedAt: now(),
@@ -386,7 +567,14 @@ export function createTransport(
           }
         },
       });
-      return transport.sendMessages({ ...options, messages });
+
+      // Published once the reply runs, since a message steered before could wait for a run that never starts.
+      // The continued message has to stay the last one, so other messages wait for the reply.
+      if (mode === "reply") {
+        hooks.onSteer(steerer(steering, notices));
+      }
+
+      return stream;
     },
     reconnectToStream: async () => null,
   };
@@ -439,6 +627,7 @@ export async function summarize(
   messages: readonly ChatMessage[],
   onServerError: ServerErrorHandler,
   abortSignal: AbortSignal,
+  agents: AgentContext,
 ): Promise<string> {
   const [agent, prepared] = await prepareRequest(
     connection,
@@ -447,6 +636,7 @@ export async function summarize(
     "summarize",
     messages,
     onServerError,
+    agents,
   );
 
   const incomplete = () => new Error(t(($) => $.errors.summaryIncomplete));
@@ -493,7 +683,10 @@ export async function summarize(
     const folded =
       omitted.length === 0
         ? summary
-        : await generate([await modelMessage(checkpointMessage(summary)), ...omitted]);
+        : await generate([
+            await modelMessage(checkpointMessage(summary, messages), settings),
+            ...omitted,
+          ]);
 
     if (folded === undefined) {
       throw incomplete();
@@ -505,11 +698,87 @@ export async function summarize(
   throw incomplete();
 }
 
-export function messageText(message: ChatMessage): string {
-  return message.parts
+/** The text of a message steered into a reply, without the stamp that starts it, see steerer. */
+export function steeredText(part: Experimental_SteeringMessageUIPart): string {
+  return partsText(part.parts.slice(1));
+}
+
+export function partsText(parts: readonly ChatMessage["parts"][number][]): string {
+  return parts
     .filter(isTextUIPart)
     .map((part) => part.text)
     .join("\n\n");
+}
+
+/** How a message that reports the end of a task reads, instead of the result that the model reads. */
+function noticeText(notice: Notice): string {
+  return t(($) => $.agents.notice, {
+    description: notice.description,
+    status: t(($) => $.agents.status[notice.status]),
+  });
+}
+
+/** The parts of a message by author, where each message steered into a reply is a turn of the user. */
+export function turnParts(
+  message: ChatMessage,
+): { role: ChatMessage["role"]; parts: ChatMessage["parts"] }[] {
+  const turns: ReturnType<typeof turnParts> = [{ role: message.role, parts: [] }];
+
+  for (const part of message.parts) {
+    if (part.type === "steering-message") {
+      turns.push({ role: "user", parts: [part] }, { role: message.role, parts: [] });
+    } else {
+      turns.at(-1)?.parts.push(part);
+    }
+  }
+
+  return turns.filter(({ parts }) => parts.length > 0);
+}
+
+/**
+ * The text of a message by author as users read it, where each message steered into a reply is a turn of the user,
+ * and a message that reports the end of a task reads as its status.
+ */
+export function messageTurns(message: ChatMessage): { role: ChatMessage["role"]; text: string }[] {
+  const { notice, notices } = message.metadata ?? {};
+
+  if (notice !== undefined) {
+    return [{ role: message.role, text: noticeText(notice) }];
+  }
+
+  return turnParts(message)
+    .map(({ role, parts }) => {
+      const [first] = parts;
+
+      if (first?.type !== "steering-message") {
+        return { role, text: partsText(parts) };
+      }
+
+      const steered = notices?.[first.id];
+      return { role, text: steered === undefined ? steeredText(first) : noticeText(steered) };
+    })
+    .filter(({ text }) => text !== "");
+}
+
+/** The text of a message as users read it, see messageTurns. */
+export function messageText(message: ChatMessage): string {
+  return messageTurns(message)
+    .map(({ text }) => text)
+    .join("\n\n");
+}
+
+/** A new message of the user, which is sent now. */
+export function userMessage(
+  text: string,
+  files: FileUIPart[] = [],
+  metadata: Metadata = {},
+): ChatMessage {
+  return {
+    id: crypto.randomUUID(),
+    role: "user",
+    parts: [...files, { type: "text", text }],
+    metadata: { createdAt: now(), ...metadata },
+  };
 }
 
 export function deriveTitle(messages: readonly ChatMessage[]): string {
@@ -521,12 +790,14 @@ export function deriveTitle(messages: readonly ChatMessage[]): string {
 export function toMarkdown(messages: ChatMessage[]): string {
   return messages
     .filter((message) => !isCheckpoint(message))
-    .map((message) => {
-      const author =
-        message.role === "user"
-          ? t(($) => $.chat.user)
-          : (message.metadata?.model ?? t(($) => $.chat.assistant));
-      return `## ${author}\n\n${messageText(message)}`;
-    })
+    .flatMap((message) =>
+      messageTurns(message).map(({ role, text }) => {
+        const author =
+          role === "user"
+            ? t(($) => $.chat.user)
+            : (message.metadata?.model ?? t(($) => $.chat.assistant));
+        return `## ${author}\n\n${text}`;
+      }),
+    )
     .join("\n\n");
 }

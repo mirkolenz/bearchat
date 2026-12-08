@@ -39,6 +39,7 @@
     "temporal-polyfill": "^1",
     "tw-animate-css": "^1",
     "url-template": "^3",
+    "yaml": "^2",
     "zod": "^4"
   },
   "devDependencies": {

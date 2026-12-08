@@ -9,7 +9,7 @@ import {
   denyApprovals,
   deriveTitle,
   isCheckpoint,
-  messageText,
+  messageTurns,
 } from "@/lib/chat";
 import { dataURL } from "@/lib/convert";
 import { db, type MessageRow, type Thread } from "@/lib/db";
@@ -124,6 +124,18 @@ function writeThread(
       return stored === undefined ? "deleted" : "changed";
     }
 
+    const thread = build(existing);
+
+    // a subagent is only stored with its chat, which another tab may have deleted meanwhile,
+    // while deleting the chat also deletes the stored subagents, see deleteThreads
+    if (
+      existing === undefined &&
+      thread.parentId !== undefined &&
+      (await db.threads.get(thread.parentId)) === undefined
+    ) {
+      return "deleted";
+    }
+
     const saved = base?.messages;
     const rows: MessageRow[] = messages.flatMap((message, position) =>
       saved?.[position] === message
@@ -143,7 +155,7 @@ function writeThread(
     }
 
     const revision = (stored ?? 0) + 1;
-    await db.threads.put({ ...build(existing), revision });
+    await db.threads.put({ ...thread, revision });
     await persistBlobs(rows.flatMap((row) => row.blobs));
     await db.messages.bulkPut(rows);
     await deleteUnusedBlobs(dropped);
@@ -151,8 +163,13 @@ function writeThread(
   });
 }
 
+/** The chats without those of subagents, which belong to the chat that started them. */
 export async function listThreads(): Promise<Thread[]> {
-  const threads = await db.threads.orderBy("updatedAt").reverse().toArray();
+  const threads = await db.threads
+    .orderBy("updatedAt")
+    .reverse()
+    .filter((thread) => thread.parentId === undefined)
+    .toArray();
   // rows that no longer match the schema are skipped instead of breaking the list
   return threads.flatMap((thread) => threadSchema.safeParse(thread).data ?? []);
 }
@@ -172,27 +189,23 @@ export function watchThreads(): Promise<void> {
   });
 }
 
-/** Calls the listener with the ids of all chats now and after every change, until the returned function is called. */
-export function watchThreadIds(listener: (ids: ReadonlySet<string>) => void): () => void {
-  const notify = () => listener(new Set(threadList.get().map((thread) => thread.id)));
-  notify();
-  return threadList.subscribe(notify);
-}
-
 /**
  * Calls the listener with the ids of the chats that disappear from the list, also when another tab deletes them,
  * until the returned function is called. New and temporary chats are not listed, so they never count.
  */
 export function watchDeletedThreads(listener: (ids: string[]) => void): () => void {
   let listed: ReadonlySet<string> = new Set();
-  return watchThreadIds((ids) => {
+  const notify = () => {
+    const ids = new Set(threadList.get().map((thread) => thread.id));
     const deleted = [...listed.difference(ids)];
     listed = ids;
 
     if (deleted.length > 0) {
       listener(deleted);
     }
-  });
+  };
+  notify();
+  return threadList.subscribe(notify);
 }
 
 /** The chats, most recently updated first. */
@@ -200,8 +213,18 @@ export function useThreads(): Thread[] {
   return threadList.useValue();
 }
 
+export interface LoadedThread {
+  messages: ChatMessage[];
+  // undefined if the chat is not stored, which new and deleted chats are not
+  revision: number | undefined;
+  settings: ChatSettings;
+  skipped: number;
+  // the chat that started the subagent of this chat
+  parentId?: string;
+}
+
 /** Loads a chat, skipping messages that no longer match the AI SDK's message format. */
-export async function loadThread(id: string) {
+export async function loadThread(id: string): Promise<LoadedThread> {
   const { thread, rows } = await db.transaction("r", db.threads, db.messages, async () => ({
     thread: await db.threads.get(id),
     rows: await messagesOf(id).toArray(),
@@ -218,27 +241,25 @@ export async function loadThread(id: string) {
       );
   return {
     messages,
-    // undefined if the chat is not stored, which new and deleted chats are not
     revision: thread === undefined ? undefined : (thread.revision ?? 0),
     // invalid chat settings are dropped, so the chat falls back to the user settings
     settings: chatSettingsSchema.safeParse(thread?.settings).data ?? {},
     skipped: rows.length - messages.length,
+    parentId: thread?.parentId,
   };
 }
-
-export type LoadedThread = Awaited<ReturnType<typeof loadThread>>;
 
 export interface Transcript {
   thread: Thread;
   messages: { role: ChatMessage["role"]; text: string }[];
 }
 
-/** The text of a chat's messages without their attachments, skipping summaries and messages without text. */
+/**
+ * The text of a chat's messages without their attachments, skipping summaries and messages without text.
+ * Messages that were steered into a reply follow its text before them as messages of the user.
+ */
 function toTranscript(thread: Thread, rows: MessageRow[]): Transcript {
-  const messages = rows.flatMap((row) => {
-    const text = isCheckpoint(row) ? "" : messageText(row);
-    return text ? [{ role: row.role, text }] : [];
-  });
+  const messages = rows.flatMap((row) => (isCheckpoint(row) ? [] : messageTurns(row)));
   return { thread, messages };
 }
 
@@ -248,7 +269,10 @@ export async function loadTranscript(id: string): Promise<Transcript | undefined
     rows: await messagesOf(id).toArray(),
   }));
   const parsed = threadSchema.safeParse(thread);
-  return parsed.success ? toTranscript(parsed.data, rows) : undefined;
+  // subagents are part of the chat that started them
+  return parsed.success && parsed.data.parentId === undefined
+    ? toTranscript(parsed.data, rows)
+    : undefined;
 }
 
 /** The transcripts of the given chats, read in one transaction. */
@@ -263,6 +287,7 @@ function writeChat(
   id: string,
   settings: ChatSettings,
   messages: readonly ChatMessage[],
+  parentId?: string,
   base?: Base,
 ) {
   const time = now();
@@ -275,6 +300,7 @@ function writeChat(
       createdAt: existing?.createdAt ?? time,
       updatedAt: time,
       settings,
+      parentId,
     }),
     base,
   );
@@ -288,12 +314,17 @@ export function saveThread(id: string, settings: ChatSettings, messages: readonl
 /**
  * Saves the loaded chat whenever it changed, writing only the messages that changed since the last save.
  * The first save creates the chat, later ones only update it, so that a chat deleted meanwhile stays deleted.
- * If another tab saved the chat meanwhile, this tab continues in a fork, which is passed to onFork,
+ * If another tab saved the chat meanwhile, this tab continues in a fork, which is passed to onConflict,
  * so that neither tab discards the replies of the other.
+ * The chat of a subagent belongs to its chat, so it is not forked, but stops saving instead.
  * Saves of a chat run one at a time, also across tabs, so a slow save never overwrites a later one.
  */
-export function threadSaver(id: string, loaded: LoadedThread, onFork: (id: string) => void) {
-  let target = id;
+export function threadSaver(
+  id: string,
+  loaded: LoadedThread,
+  onConflict: (forkId: string | undefined) => void,
+) {
+  let target: string | undefined = id;
   // Only advances once a save is committed, so a failed save is repeated by the next one.
   // The messages are unknown if some were skipped, since their positions are still taken.
   let base: Base = {
@@ -303,12 +334,22 @@ export function threadSaver(id: string, loaded: LoadedThread, onFork: (id: strin
 
   return (settings: ChatSettings, messages: readonly ChatMessage[]) =>
     exclusive(`thread:${id}`, async () => {
-      let result = await writeChat(target, settings, messages, base);
+      if (target === undefined) {
+        return;
+      }
+
+      let result = await writeChat(target, settings, messages, loaded.parentId, base);
+
+      if (result === "changed" && loaded.parentId !== undefined) {
+        target = undefined;
+        onConflict(undefined);
+        return;
+      }
 
       if (result === "changed") {
         target = crypto.randomUUID();
         result = await saveThread(target, settings, messages);
-        onFork(target);
+        onConflict(target);
       }
 
       if (typeof result === "number") {
@@ -321,16 +362,21 @@ export function updateThread(id: string, patch: Partial<Pick<Thread, "title" | "
   return db.threads.update(id, patch);
 }
 
-/** Deletes chats with their messages in one transaction, and the blobs no other chat references. */
+/**
+ * Deletes chats with the chats of their subagents and their messages in one transaction,
+ * and the blobs no other chat references.
+ */
 export function deleteThreads(ids: readonly string[]) {
-  for (const id of ids) {
-    forgetPythonState(id);
-  }
-
   return db.transaction("rw", db.threads, db.messages, db.blobs, async () => {
-    const rows = await Promise.all(ids.map((id) => messagesOf(id).toArray()));
-    await Promise.all(ids.map((id) => messageKeysOf(id).delete()));
-    await db.threads.bulkDelete([...ids]);
+    const all = [...ids, ...(await db.threads.where("parentId").anyOf(ids).primaryKeys())];
+
+    for (const id of all) {
+      forgetPythonState(id);
+    }
+
+    const rows = await Promise.all(all.map((id) => messagesOf(id).toArray()));
+    await Promise.all(all.map((id) => messageKeysOf(id).delete()));
+    await db.threads.bulkDelete(all);
     await deleteUnusedBlobs(rows.flat().flatMap((row) => row.blobs));
   });
 }
@@ -345,7 +391,16 @@ async function exportThreads(ids?: readonly string[]): Promise<z.infer<typeof ba
   });
   // one chat at a time, so that only one chat's messages are loaded besides the export itself
   const listed = (await listThreads()).filter((thread) => selected?.has(thread.id) ?? true);
-  const threads = await Array.fromAsync(listed, async (thread) => ({
+  // the chats of their subagents are exported with them
+  const children = await db.threads
+    .where("parentId")
+    .anyOf(listed.map((thread) => thread.id))
+    .toArray();
+  const all = [
+    ...listed,
+    ...children.flatMap((thread) => threadSchema.safeParse(thread).data ?? []),
+  ];
+  const threads = await Array.fromAsync(all, async (thread) => ({
     ...thread,
     messages: await Promise.all(
       (await loadThread(thread.id)).messages.map((message) => mapContentURLsAsync(message, encode)),
@@ -398,7 +453,12 @@ export async function importThreads(data: unknown): Promise<number> {
     }),
   );
 
-  for (const { thread, messages } of threads) {
+  // chats before their subagents, which are only stored with them, see writeThread
+  const ordered = threads.toSorted(
+    (a, b) => Number(a.thread.parentId !== undefined) - Number(b.thread.parentId !== undefined),
+  );
+
+  for (const { thread, messages } of ordered) {
     await writeThread(thread.id, messages, () => thread);
   }
 

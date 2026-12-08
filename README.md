@@ -9,6 +9,10 @@ It runs entirely in the browser, so any static file server can host it.
 - Attachments of images, documents and text files, dictation and read aloud.
   Images are downscaled to JPEG, and documents such as PDF, Word, PowerPoint, Excel, OpenDocument, RTF and EPUB are converted to Markdown in the browser with [anydoc](https://github.com/firecrawl/anydoc), while other binary files are rejected.
 - Editing, retrying, continuing, forking and deleting messages.
+- Messages sent during a reply join it after its current step, and can also interrupt a model call that has not answered yet.
+  They are listed with the queued messages until the reply receives them, and stay queued if the reply is stopped or ends first.
+  Messages with attachments, and those that arrive after the reply ended or while it waits for approvals or a summary, are queued and sent after it, unless they are sent right away or removed.
+  Stopping a reply or a failure pauses the queue until the next message is sent.
 - Per-chat model, reasoning effort and tool execution mode, plus custom instructions and request options.
 - Tools that run in the browser: a Python sandbox, private files in folders with line ranges, exact edits, moves and image viewing, and search in the saved chats, plus MCP servers chosen by the user or operator.
   The files are managed in a tree in the sidebar, with drag and drop, renaming, a context menu, type-ahead search and multiple selection.
@@ -17,12 +21,32 @@ It runs entirely in the browser, so any static file server can host it.
   The files are available to Python through `open()`, `pathlib`, `os` and imports, which behave as in CPython except for the file metadata of `os.stat()`, and packages need an `__init__.py`.
   Python keeps its variables across the runs of a chat and can also run a stored script.
   Attachments belong to a single chat, while files persist across chats.
+  The model reads at most a tenth of the context window of each tool result, its start and end with a note on what was cut, while the chat keeps the whole result.
 - User messages start with the time they were sent, which keeps the system prompt free of changing values, so servers can reuse the cached prompt prefix.
 - MCP servers over the stateless protocol revision 2026-07-28: tools, server instructions, resources and resource templates attached from the paperclip and converted like attachments, prompts inserted with `/`, completions for their arguments, and forms when a server asks for input.
+- [Agent Skills](https://agentskills.io) from folders such as `skills/pdf` with a `SKILL.md` in the files, named after their folder.
+  The model loads a skill's instructions with a tool whose description lists the skills, and reads and runs the other files of its folder like any file.
+  Users ask for a skill with `/`, which inserts a request to use it into the message.
+  Summaries keep the instructions of the loaded skills, and the settings list the skills with the problems of their `SKILL.md`.
+- Subagents like in Claude Code: the model delegates tasks to agents that start from its prompt alone, with its tools and settings, and only their final answer returns to it.
+  An agent runs in the background by default, where its result arrives in a message that joins the running reply or starts a new one, or in the foreground, where the tool call waits for it and stopping the reply stops it.
+  A running agent can be moved to the background, continued or steered by the model or the user, and stopped, and at most four agents run at once.
+  Agents use the model and reasoning effort of their chat unless the model picks others among the served models and the levels they accept, and their final answer covers every message they received during their task.
+  Each agent is a hidden chat of its own, which is shown live in a side panel with its reasoning and tool calls and is deleted, exported and imported with its chat.
+  A chat stays open while its agents run or wait for the user, also when another chat is shown.
+  Forks copy only the messages, so their agent calls keep their results, but the agents cannot be opened or continued there.
+  An agent whose chat was changed in another tab stops instead of continuing in a copy.
+- A todo list like in Claude Code, which the model writes for tasks with several steps, and which is pinned above the message field while it has unfinished items and the reply has not finished.
+  Each agent has a list of its own.
+- Questions of the model to the user, asked one at a time in the chat with options to choose one or several, another answer, skipping optional questions, and progress.
+  The reply ends with the questions and continues with the answers, also after a reload.
+  Agents ask in their side panel, and their line in the chat shows that they wait for input.
+  A message sent or stopping the chat instead declines the questions.
 - Token usage, generation speed and context usage per reply.
 - Compaction like in Claude Code: once a reply fills 90% of the context window, which the server reports as `max_model_len` or `context_length`, the model summarizes the conversation into a checkpoint, and requests send only the checkpoint and the messages after it.
   A reply that fills the context while it uses tools stops between two steps and continues from the summary, up to three times per message.
   The summary can also be requested manually, and deleting it sends the earlier messages again.
+  Messages sent during a summary are queued until it ends, also when they are sent right away.
 - Chats are stored in IndexedDB, and can be searched, exported and imported.
   Messages reference binary content such as attachments and images in tool results, which is stored once per content and only sent to the model as part of a request.
   Exports embed their attachments and follow `backup.schema.json`, and temporary chats are never stored.
@@ -81,6 +105,8 @@ Settings are resolved from these layers, later ones take precedence:
 | `pythonTool`   | `true`               | Python sandbox, running [Monty](https://github.com/pydantic/monty) in the browser.           |
 | `fileTools`    | `true`               | Text and image files in folders in the browser's private storage, managed in the sidebar.    |
 | `chatTools`    | `true`               | Searching and reading the other saved chats.                                                 |
+| `skillTools`   | `true`               | Agent Skills from `skills/<name>/SKILL.md` in the files.                                     |
+| `agentTools`   | `true`               | Subagents that work on tasks in a chat of their own, in the foreground or background.        |
 | `mcpServers`   | `{}`                 | MCP servers by name, e.g. `{"docs": {"url": "https://example.org/mcp"}}`, see below.         |
 
 MCP servers must allow cross-origin requests and need no authentication.

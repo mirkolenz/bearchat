@@ -8,6 +8,7 @@ import {
   PlusIcon,
   SquareIcon,
   SquareSlashIcon,
+  ZapIcon,
 } from "lucide-react";
 import {
   type ClipboardEvent,
@@ -29,7 +30,7 @@ import {
   reasoningOption,
 } from "@/components/chat-settings";
 import { Hint } from "@/components/hint";
-import { McpPicker, promptEntries, resourceEntries } from "@/components/mcp-picker";
+import { McpPicker, promptEntries, resourceEntries, skillEntries } from "@/components/mcp-picker";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -53,50 +54,72 @@ import { preloadConverter } from "@/lib/convert";
 import { enabledServers, type PromptMessages } from "@/lib/mcp";
 import { hasHardwareKeyboard, isTouchScreen } from "@/lib/pointer";
 import { lockedSettings, type ResolvedSettings, type Settings } from "@/lib/settings";
+import { useSkillCatalog } from "@/lib/skills";
 import { useDictation } from "@/lib/speech";
+import { carriesFiles } from "@/lib/uploads";
 import { cn } from "@/lib/utils";
 
-interface PromptFormProps {
-  busy: boolean;
+/** What the form of a chat offers besides messaging, which the form of a subagent in its narrow side panel leaves out. */
+export interface PromptOptions {
   models: Model[];
   settings: ResolvedSettings;
   // tokens of the last exchange, compared against the model's context length
   contextUsed?: number;
   onSettingsChange: (patch: Partial<Settings>) => void;
-  onSubmit: (text: string, files: FileUIPart[]) => void;
   // messages of an MCP prompt that precede the user's own turn
   onInsertMessages: (messages: PromptMessages) => void;
   // summarizes the conversation, undefined if there is nothing to summarize
   onCompact?: () => void;
+}
+
+interface PromptFormProps {
+  busy: boolean;
+  // a reply runs that takes messages without attachments, see deliverMessage
+  canSteer: boolean;
+  // receives the files that are dropped on it, by default only the form
+  dropTarget?: GlobalEventHandlers;
+  options?: PromptOptions;
+  // interrupt cuts the model call of the reply short, if it has not answered yet
+  onSubmit: (text: string, files: FileUIPart[], interrupt: boolean) => void;
   onStop: () => void;
 }
 
 export function PromptForm({
   busy,
-  models,
-  settings,
-  contextUsed,
-  onSettingsChange,
+  canSteer,
+  dropTarget,
+  options,
   onSubmit,
-  onInsertMessages,
-  onCompact,
   onStop,
 }: PromptFormProps) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<FileUIPart[]>([]);
+  const hasDraft = text.trim() !== "" || files.length > 0;
   const fileInput = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLDivElement>(null);
   const dictation = useDictation((spoken) =>
     setText((current) => [current, spoken].filter(Boolean).join(" ")),
   );
-  const { contextLength } = settings;
   const summarizeLabel = t(($) => $.composer.summarize);
-  const servers = enabledServers(settings);
+  const servers = options === undefined ? [] : enabledServers(options.settings);
   const hasServers = servers.length > 0;
+  const skills = [...useSkillCatalog(options?.settings.skillTools === true).skills.values()];
+  // the skills are listed with the prompts, both of which a slash opens
+  const hasPrompts = hasServers || skills.length > 0;
+  const promptsLabel = t(($) =>
+    skills.length === 0 ? $.mcp.prompts : hasServers ? $.skills.withPrompts : $.skills.title,
+  );
   const [picker, setPicker] = useState<"resources" | "prompts">();
-  const showMode = hasServers && !lockedSettings.has("mode");
-  const showReasoning = !lockedSettings.has("reasoning") && settings.reasoningLevels.length > 1;
+  const showMode = options !== undefined && hasServers && !lockedSettings.has("mode");
+  const showReasoning =
+    options !== undefined &&
+    !lockedSettings.has("reasoning") &&
+    options.settings.reasoningLevels.length > 1;
+  const showModel = options !== undefined && !lockedSettings.has("model");
+  const canDictate = dictation.supported && options !== undefined;
   const dictationLabel = t(($) => $.composer[dictation.listening ? "stopDictation" : "dictate"]);
+  const contextLength = options?.settings.contextLength;
+  const contextUsed = options?.contextUsed;
   const context =
     contextLength !== undefined && contextUsed !== undefined
       ? `${compactNumber.format(contextUsed)} / ${compactNumber.format(contextLength)}`
@@ -108,7 +131,7 @@ export function PromptForm({
     const earlier = draft ? messages.slice(0, -1) : messages;
 
     if (earlier.length > 0) {
-      onInsertMessages(earlier);
+      options?.onInsertMessages(earlier);
     }
 
     if (draft) {
@@ -127,43 +150,48 @@ export function PromptForm({
     setFiles((current) => [...current, ...parts]);
   };
 
-  // Files dropped anywhere in the window are attached, instead of the browser leaving the app to open them.
+  // Dropped files are attached instead of the browser leaving the app to open them.
   const drop = useEffectEvent((event: DragEvent) => {
     event.preventDefault();
+    event.stopPropagation();
     void addFiles(event.dataTransfer?.files ?? null);
   });
 
   useEffect(() => {
+    const target = dropTarget ?? composer.current;
     const allow = (event: DragEvent) => {
-      if (event.dataTransfer?.types.includes("Files")) {
+      if (event.dataTransfer && carriesFiles(event.dataTransfer)) {
         event.preventDefault();
         preloadConverter();
       }
     };
     const handle = (event: DragEvent) => drop(event);
-    window.addEventListener("dragover", allow);
-    window.addEventListener("drop", handle);
+    target?.addEventListener("dragover", allow);
+    target?.addEventListener("drop", handle);
     return () => {
-      window.removeEventListener("dragover", allow);
-      window.removeEventListener("drop", handle);
+      target?.removeEventListener("dragover", allow);
+      target?.removeEventListener("drop", handle);
     };
-  }, []);
+  }, [dropTarget]);
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-
-    if (busy || (!text.trim() && files.length === 0)) {
+  const send = (interrupt: boolean) => {
+    if (!hasDraft) {
       return;
     }
 
-    onSubmit(text, files);
+    onSubmit(text, files, interrupt);
     setText("");
     setFiles([]);
   };
 
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    send(false);
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // a slash in an empty message opens the prompts of the MCP servers
-    if (event.key === "/" && text === "" && hasServers) {
+    // a slash in an empty message opens the skills and the prompts of the MCP servers
+    if (event.key === "/" && text === "" && hasPrompts) {
       event.preventDefault();
       setPicker("prompts");
     } else if (
@@ -211,107 +239,109 @@ export function PromptForm({
         />
         <InputGroupAddon align="block-end">
           {/* phones get one menu instead of a row of buttons, which would not fit */}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <InputGroupButton
-                  size="icon-xs"
-                  aria-label={t(($) => $.composer.more)}
-                  className="sm:hidden"
-                />
-              }
-            >
-              <PlusIcon />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" className="w-56">
-              <DropdownMenuItem onClick={() => fileInput.current?.click()}>
-                <PaperclipIcon />
-                {t(($) => $.common.attachFiles)}
-              </DropdownMenuItem>
-              {hasServers && (
-                <>
+          {options && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <InputGroupButton
+                    size="icon-xs"
+                    aria-label={t(($) => $.composer.more)}
+                    className="sm:hidden"
+                  />
+                }
+              >
+                <PlusIcon />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" className="w-56">
+                <DropdownMenuItem onClick={() => fileInput.current?.click()}>
+                  <PaperclipIcon />
+                  {t(($) => $.common.attachFiles)}
+                </DropdownMenuItem>
+                {hasServers && (
                   <DropdownMenuItem onClick={() => setPicker("resources")}>
                     <DatabaseIcon />
                     {t(($) => $.mcp.resources)}
                   </DropdownMenuItem>
+                )}
+                {hasPrompts && (
                   <DropdownMenuItem onClick={() => setPicker("prompts")}>
                     <SquareSlashIcon />
-                    {t(($) => $.mcp.prompts)}
+                    {promptsLabel}
                   </DropdownMenuItem>
-                </>
-              )}
-              {dictation.supported && (
-                <DropdownMenuItem onClick={() => void dictation.toggle()}>
-                  <MicIcon />
-                  {dictationLabel}
-                </DropdownMenuItem>
-              )}
-              {onCompact && (
-                <DropdownMenuItem disabled={busy} onClick={onCompact}>
-                  <FoldVerticalIcon />
-                  {summarizeLabel}
-                </DropdownMenuItem>
-              )}
-              {(showReasoning || showMode) && <DropdownMenuSeparator />}
-              {showReasoning && (
-                <OptionSubmenu
-                  option={reasoningOption(settings.reasoningLevels)}
-                  value={settings.reasoning}
-                  onChange={(reasoning) => onSettingsChange({ reasoning })}
-                />
-              )}
-              {showMode && (
-                <OptionSubmenu
-                  option={modeOption}
-                  value={settings.mode}
-                  onChange={(mode) => onSettingsChange({ mode })}
-                />
-              )}
-              {context && (
-                <>
-                  <DropdownMenuSeparator />
-                  {/* a label has to be inside a group */}
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel className="tabular-nums">
-                      {t(($) => $.composer.contextUsed)}: {context}
-                    </DropdownMenuLabel>
-                  </DropdownMenuGroup>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                )}
+                {canDictate && (
+                  <DropdownMenuItem onClick={() => void dictation.toggle()}>
+                    <MicIcon />
+                    {dictationLabel}
+                  </DropdownMenuItem>
+                )}
+                {options.onCompact && (
+                  <DropdownMenuItem disabled={busy} onClick={options.onCompact}>
+                    <FoldVerticalIcon />
+                    {summarizeLabel}
+                  </DropdownMenuItem>
+                )}
+                {(showReasoning || showMode) && <DropdownMenuSeparator />}
+                {showReasoning && (
+                  <OptionSubmenu
+                    option={reasoningOption(options.settings.reasoningLevels)}
+                    value={options.settings.reasoning}
+                    onChange={(reasoning) => options.onSettingsChange({ reasoning })}
+                  />
+                )}
+                {showMode && (
+                  <OptionSubmenu
+                    option={modeOption}
+                    value={options.settings.mode}
+                    onChange={(mode) => options.onSettingsChange({ mode })}
+                  />
+                )}
+                {context && (
+                  <>
+                    <DropdownMenuSeparator />
+                    {/* a label has to be inside a group */}
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel className="tabular-nums">
+                        {t(($) => $.composer.contextUsed)}: {context}
+                      </DropdownMenuLabel>
+                    </DropdownMenuGroup>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <Hint label={t(($) => $.common.attachFiles)}>
             <InputGroupButton
               size="icon-xs"
-              className="max-sm:hidden"
+              className={cn(options && "max-sm:hidden")}
               onClick={() => fileInput.current?.click()}
             >
               <PaperclipIcon />
             </InputGroupButton>
           </Hint>
           {hasServers && (
-            <>
-              <McpPicker
-                label={t(($) => $.mcp.resources)}
-                icon={<DatabaseIcon />}
-                className="max-sm:hidden"
-                anchor={composer}
-                open={picker === "resources"}
-                onOpenChange={(open) => setPicker(open ? "resources" : undefined)}
-                load={() => resourceEntries(servers)}
-                onPick={(parts) => setFiles((current) => [...current, ...parts])}
-              />
-              <McpPicker
-                label={t(($) => $.mcp.prompts)}
-                icon={<SquareSlashIcon />}
-                className="max-sm:hidden"
-                anchor={composer}
-                open={picker === "prompts"}
-                onOpenChange={(open) => setPicker(open ? "prompts" : undefined)}
-                load={() => promptEntries(servers)}
-                onPick={insertPrompt}
-              />
-            </>
+            <McpPicker
+              label={t(($) => $.mcp.resources)}
+              icon={<DatabaseIcon />}
+              className="max-sm:hidden"
+              anchor={composer}
+              open={picker === "resources"}
+              onOpenChange={(open) => setPicker(open ? "resources" : undefined)}
+              load={() => resourceEntries(servers)}
+              onPick={(parts) => setFiles((current) => [...current, ...parts])}
+            />
+          )}
+          {hasPrompts && (
+            <McpPicker
+              label={promptsLabel}
+              icon={<SquareSlashIcon />}
+              className="max-sm:hidden"
+              anchor={composer}
+              open={picker === "prompts"}
+              onOpenChange={(open) => setPicker(open ? "prompts" : undefined)}
+              load={async () => [...skillEntries(skills), ...(await promptEntries(servers))]}
+              onPick={insertPrompt}
+            />
           )}
           <input
             ref={fileInput}
@@ -324,7 +354,7 @@ export function PromptForm({
               event.target.value = "";
             }}
           />
-          {dictation.supported && (
+          {canDictate && (
             <Hint label={dictationLabel}>
               <InputGroupButton
                 size="icon-xs"
@@ -342,33 +372,33 @@ export function PromptForm({
             <OptionPicker
               option={modeOption}
               className="max-sm:hidden"
-              value={settings.mode}
-              onChange={(mode) => onSettingsChange({ mode })}
+              value={options.settings.mode}
+              onChange={(mode) => options.onSettingsChange({ mode })}
             />
           )}
           {showReasoning && (
             <OptionPicker
-              option={reasoningOption(settings.reasoningLevels)}
+              option={reasoningOption(options.settings.reasoningLevels)}
               className="max-sm:hidden"
-              value={settings.reasoning}
-              onChange={(reasoning) => onSettingsChange({ reasoning })}
+              value={options.settings.reasoning}
+              onChange={(reasoning) => options.onSettingsChange({ reasoning })}
             />
           )}
-          {!lockedSettings.has("model") && (
+          {showModel && (
             <ModelPicker
-              value={settings.model}
-              models={models}
-              onChange={(model) => onSettingsChange({ model })}
+              value={options.settings.model}
+              models={options.models}
+              onChange={(model) => options.onSettingsChange({ model })}
             />
           )}
           <span className="ml-auto" />
-          {onCompact && (
+          {options?.onCompact && (
             <Hint label={summarizeLabel}>
               <InputGroupButton
                 size="icon-xs"
                 className="max-sm:hidden"
                 disabled={busy}
-                onClick={onCompact}
+                onClick={options.onCompact}
               >
                 <FoldVerticalIcon />
               </InputGroupButton>
@@ -381,16 +411,36 @@ export function PromptForm({
               </InputGroupText>
             </Hint>
           )}
-          <InputGroupButton
-            size="icon-sm"
-            variant="default"
-            className="shrink-0"
-            aria-label={t(($) => (busy ? $.composer.stop : $.common.send))}
-            type={busy ? "button" : "submit"}
-            onClick={busy ? onStop : undefined}
-          >
-            {busy ? <SquareIcon /> : <ArrowUpIcon />}
-          </InputGroupButton>
+          {canSteer && hasDraft && files.length === 0 && (
+            <Hint label={t(($) => $.composer.interrupt)}>
+              <InputGroupButton size="icon-sm" className="shrink-0" onClick={() => send(true)}>
+                <ZapIcon />
+              </InputGroupButton>
+            </Hint>
+          )}
+          {/* while busy, the message joins the reply or waits for it, left of the stop button */}
+          {(!busy || hasDraft) && (
+            <InputGroupButton
+              size="icon-sm"
+              variant="default"
+              className="shrink-0"
+              aria-label={t(($) => $.common.send)}
+              type="submit"
+            >
+              <ArrowUpIcon />
+            </InputGroupButton>
+          )}
+          {busy && (
+            <InputGroupButton
+              size="icon-sm"
+              variant="default"
+              className="shrink-0"
+              aria-label={t(($) => $.composer.stop)}
+              onClick={onStop}
+            >
+              <SquareIcon />
+            </InputGroupButton>
+          )}
         </InputGroupAddon>
       </InputGroup>
     </form>

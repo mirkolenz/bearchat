@@ -23,6 +23,8 @@ const builtinSettings = {
   pythonTool: true,
   fileTools: true,
   chatTools: true,
+  agentTools: true,
+  skillTools: true,
   mcpServers: {},
 } as const satisfies Partial<z.infer<typeof settingsSchema>>;
 const base = { ...builtinSettings, ...config.defaults };
@@ -41,6 +43,8 @@ const resolvedSchema = z.object({
   pythonTool: settingsSchema.shape.pythonTool.catch(base.pythonTool),
   fileTools: settingsSchema.shape.fileTools.catch(base.fileTools),
   chatTools: settingsSchema.shape.chatTools.catch(base.chatTools),
+  agentTools: settingsSchema.shape.agentTools.catch(base.agentTools),
+  skillTools: settingsSchema.shape.skillTools.catch(base.skillTools),
   mcpServers: settingsSchema.shape.mcpServers.catch(base.mcpServers),
 });
 

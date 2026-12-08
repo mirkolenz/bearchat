@@ -47,6 +47,7 @@ import {
   type PromptMessages,
   readResource,
 } from "@/lib/mcp";
+import type { Skill } from "@/lib/skills";
 import { expandTemplate, templateVariables } from "@/lib/uri-template";
 import { errorMessage } from "@/lib/utils";
 
@@ -56,16 +57,28 @@ interface Argument {
   required: boolean;
 }
 
-/** Something a server offers, which is opened with values for its arguments. */
+/** Something a server or the app offers, which is opened with values for its arguments. */
 interface PickerEntry<T> {
   key: string;
-  server: McpServer;
+  // the name of the server, or the kind of what the app offers
+  source: string;
   title: string;
   description?: string;
   arguments: Argument[];
-  ref: CompletionRef;
+  // suggestions for an argument, given its current value and the values of the others
+  complete?: (
+    argument: string,
+    value: string,
+    context: Record<string, string>,
+  ) => Promise<string[]>;
   open: (values: Record<string, string>) => Promise<T>;
 }
+
+/** Completions of a server for the arguments of the referenced prompt or resource template. */
+const completer =
+  (server: McpServer, ref: CompletionRef) =>
+  (argument: string, value: string, context: Record<string, string>) =>
+    complete(server, ref, argument, value, context);
 
 /** The resources and resource templates of the servers, read into attachable parts. */
 export async function resourceEntries(servers: McpServer[]): Promise<PickerEntry<FileUIPart[]>[]> {
@@ -73,20 +86,19 @@ export async function resourceEntries(servers: McpServer[]): Promise<PickerEntry
   return [
     ...resources.map(({ server, resource }) => ({
       key: `${server.name} ${resource.uri}`,
-      server,
+      source: server.name,
       title: resource.title ?? resource.name,
       description: resource.description ?? resource.uri,
       arguments: [],
-      ref: { type: "ref/resource" as const, uri: resource.uri },
       open: () => readResource(server, resource.uri),
     })),
     ...templates.map(({ server, template }) => ({
       key: `${server.name} ${template.uriTemplate}`,
-      server,
+      source: server.name,
       title: template.title ?? template.name,
       description: template.description ?? template.uriTemplate,
       arguments: templateVariables(template.uriTemplate).map((name) => ({ name, required: false })),
-      ref: { type: "ref/resource" as const, uri: template.uriTemplate },
+      complete: completer(server, { type: "ref/resource", uri: template.uriTemplate }),
       open: (values: Record<string, string>) =>
         readResource(server, expandTemplate(template.uriTemplate, values)),
     })),
@@ -97,7 +109,7 @@ export async function resourceEntries(servers: McpServer[]): Promise<PickerEntry
 export async function promptEntries(servers: McpServer[]): Promise<PickerEntry<PromptMessages>[]> {
   return (await listPrompts(servers)).map(({ server, prompt }) => ({
     key: `${server.name} ${prompt.name}`,
-    server,
+    source: server.name,
     title: prompt.title ?? prompt.name,
     description: prompt.description,
     arguments: (prompt.arguments ?? []).map((argument) => ({
@@ -105,8 +117,26 @@ export async function promptEntries(servers: McpServer[]): Promise<PickerEntry<P
       description: argument.description,
       required: argument.required ?? false,
     })),
-    ref: { type: "ref/prompt" as const, name: prompt.name },
+    complete: completer(server, { type: "ref/prompt", name: prompt.name }),
     open: (values: Record<string, string>) => getPrompt(server, prompt.name, values),
+  }));
+}
+
+/** The skills, which insert a request to use them into the message. */
+export function skillEntries(skills: readonly Skill[]): PickerEntry<PromptMessages>[] {
+  return skills.map((skill) => ({
+    // server names cannot contain a colon
+    key: `skill:${skill.name}`,
+    source: t(($) => $.skills.source),
+    title: skill.name,
+    description: skill.description,
+    arguments: [],
+    open: async () => [
+      {
+        role: "user",
+        parts: [{ type: "text", text: t(($) => $.skills.use, { name: skill.name }) }],
+      },
+    ],
   }));
 }
 
@@ -136,7 +166,7 @@ function ArgumentInput<T>({
       const context = Object.fromEntries(
         Object.entries(values).filter(([name]) => name !== argument.name),
       );
-      setSuggestions(await complete(entry.server, entry.ref, argument.name, text, context));
+      setSuggestions((await entry.complete?.(argument.name, text, context)) ?? []);
     }, 250);
   };
 
@@ -205,7 +235,7 @@ function ArgumentDialog<T>({
           <DialogHeader>
             <DialogTitle>{entry.title}</DialogTitle>
             <DialogDescription>
-              {entry.server.name}
+              {entry.source}
               {entry.description && ` · ${entry.description}`}
             </DialogDescription>
           </DialogHeader>
@@ -275,11 +305,7 @@ export function McpPicker<T>({
   useEffect(() => {
     if (open) {
       list().then(setEntries, (error: unknown) =>
-        toast.add({
-          type: "error",
-          title: t(($) => $.mcp.loadFailed, { label }),
-          description: errorMessage(error),
-        }),
+        toast.add({ type: "error", title: label, description: errorMessage(error) }),
       );
     }
   }, [open, label]);
@@ -300,7 +326,7 @@ export function McpPicker<T>({
         open={open}
         onOpenChange={onOpenChange}
         itemToStringLabel={(entry: PickerEntry<T>) =>
-          [entry.title, entry.server.name, entry.description].join(" ")
+          [entry.title, entry.source, entry.description].join(" ")
         }
         onValueChange={(entry) => {
           if (entry === null) {
@@ -324,7 +350,7 @@ export function McpPicker<T>({
         </Hint>
         {/* focusing the search on touch screens would cover the list with the keyboard */}
         <ComboboxContent anchor={anchor} initialFocus={!isTouchScreen()}>
-          <ComboboxInput showTrigger={false} placeholder={t(($) => $.mcp.search, { label })} />
+          <ComboboxInput showTrigger={false} placeholder={t(($) => $.mcp.search)} />
           <ComboboxEmpty>
             {t(($) => (entries === undefined ? $.common.loading : $.mcp.empty))}
           </ComboboxEmpty>
@@ -334,7 +360,7 @@ export function McpPicker<T>({
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate">{entry.title}</span>
                   <span className="truncate text-xs text-muted-foreground">
-                    {entry.server.name}
+                    {entry.source}
                     {entry.description && ` · ${entry.description}`}
                   </span>
                 </span>

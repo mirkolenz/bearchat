@@ -27,7 +27,7 @@ export const contentResultSchema = z.object({
 
 export type ContentResult = z.infer<typeof contentResultSchema>;
 type ContentPart = ContentResult["content"][number];
-type ModelOutput = Awaited<ReturnType<NonNullable<Tool["toModelOutput"]>>>;
+export type ModelOutput = Awaited<ReturnType<NonNullable<Tool["toModelOutput"]>>>;
 
 // MCP results as upstream returns them, validated by the MCP client, or structured content
 const mcpResultSchema = z.object({

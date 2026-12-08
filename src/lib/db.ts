@@ -33,8 +33,8 @@ class Database extends Dexie {
 
   constructor() {
     super("bearchat");
-    this.version(1).stores({
-      threads: "id, updatedAt",
+    this.version(2).stores({
+      threads: "id, updatedAt, parentId",
       // forks copy messages with their ids, so the key includes the thread
       messages: "[threadId+id], [threadId+position], *blobs",
       blobs: "hash",

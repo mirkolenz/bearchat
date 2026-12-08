@@ -6,6 +6,8 @@ export interface Store<T> {
   set: (value: T) => void;
   // calls the listener after every change, until the returned function is called
   subscribe: (listener: () => void) => () => void;
+  // resolves once the value satisfies the predicate, checked now and after every change, or once the signal aborts
+  when: (predicate: (value: T) => boolean, signal?: AbortSignal) => Promise<void>;
   useValue: () => T;
 }
 
@@ -21,6 +23,21 @@ export function createStore<T>(initial: T): Store<T> {
     };
   };
 
+  const when = (predicate: (value: T) => boolean, signal?: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      const check = () => {
+        if (signal?.aborted === true || predicate(value)) {
+          unsubscribe();
+          signal?.removeEventListener("abort", check);
+          resolve();
+        }
+      };
+
+      const unsubscribe = subscribe(check);
+      signal?.addEventListener("abort", check);
+      check();
+    });
+
   return {
     get,
     set: (next) => {
@@ -28,6 +45,7 @@ export function createStore<T>(initial: T): Store<T> {
       listeners.forEach((listener) => listener());
     },
     subscribe,
+    when,
     useValue: () => useSyncExternalStore(subscribe, get),
   };
 }
