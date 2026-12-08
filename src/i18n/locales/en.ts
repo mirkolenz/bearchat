@@ -53,6 +53,7 @@ export const en = {
     select: "Select",
     selectAll: "Select all",
     selected: "{{count}} selected",
+    clear: "Clear selection",
   },
   sidebar: {
     searchChats: "Search chats",
@@ -65,11 +66,16 @@ export const en = {
   },
   files: {
     upload: "Upload files",
+    uploadFolder: "Upload folder",
+    newFolder: "New folder",
+    name: "Name",
+    search: "Search files",
     empty: "No files",
     emptyHint:
-      "Upload or drop images, documents or text files. Files written by the model also appear here.",
+      "Upload or drop images, documents, text files, folders or zip archives. Files written by the model also appear here.",
     actions: "File actions",
     notAdded: "{{name}} was not added",
+    failed: "Changing the files failed",
   },
   chat: {
     serverUnavailable: "The MCP server {{server}} is unavailable",
@@ -233,6 +239,8 @@ export const en = {
     imagesUnsupported: "Images cannot be processed in this browser",
     unsupportedFile: "{{name}} is not an image, document or text file",
     conversionFailed: "{{name}} could not be converted: {{error}}",
+    archiveTooLarge:
+      "{{name}} is too large to extract, archives may hold up to {{entries}} files and {{size}}",
     noContent: "{{name}} has no content",
     summaryIncomplete: "The summary did not fit into the context window",
     notEmbedded: 'The chat "{{title}}" has content that is not embedded',

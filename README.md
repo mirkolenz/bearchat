@@ -10,8 +10,11 @@ It runs entirely in the browser, so any static file server can host it.
   Images are downscaled to JPEG, and documents such as PDF, Word, PowerPoint, Excel, OpenDocument, RTF and EPUB are converted to Markdown in the browser with [anydoc](https://github.com/firecrawl/anydoc), while other binary files are rejected.
 - Editing, retrying, continuing, forking and deleting messages.
 - Per-chat model, reasoning effort and tool execution mode, plus custom instructions and request options.
-- Tools that run in the browser: a Python sandbox, private files with line ranges, exact edits and image viewing, and search in the saved chats, plus MCP servers chosen by the user or operator.
-  The files are managed in the sidebar, where uploads are converted like attachments, and text files are available to Python through `open()`, `pathlib`, `os` and imports.
+- Tools that run in the browser: a Python sandbox, private files in folders with line ranges, exact edits, moves and image viewing, and search in the saved chats, plus MCP servers chosen by the user or operator.
+  The files are managed in a tree in the sidebar, with drag and drop, renaming, a context menu, type-ahead search and multiple selection.
+  Uploads of files, folders and zip archives keep their folder structure, where a zip archive becomes a folder named after it, and are converted like attachments.
+  Uploaded folders merge into existing ones, and files whose names are taken are numbered, such as `report-2.md`.
+  The files are available to Python through `open()`, `pathlib`, `os` and imports, which behave as in CPython except for the file metadata of `os.stat()`, and packages need an `__init__.py`.
   Python keeps its variables across the runs of a chat and can also run a stored script.
   Attachments belong to a single chat, while files persist across chats.
 - User messages start with the time they were sent, which keeps the system prompt free of changing values, so servers can reuse the cached prompt prefix.
@@ -76,7 +79,7 @@ Settings are resolved from these layers, later ones take precedence:
 | `instructions` | `""`                 | Custom instructions added to the system prompt.                                              |
 | `requestBody`  | `{}`                 | JSON merged into every request, e.g. `{"top_k": 20}`.                                        |
 | `pythonTool`   | `true`               | Python sandbox, running [Monty](https://github.com/pydantic/monty) in the browser.           |
-| `fileTools`    | `true`               | Text and image files in the browser's private storage, managed in the sidebar.               |
+| `fileTools`    | `true`               | Text and image files in folders in the browser's private storage, managed in the sidebar.    |
 | `chatTools`    | `true`               | Searching and reading the other saved chats.                                                 |
 | `mcpServers`   | `{}`                 | MCP servers by name, e.g. `{"docs": {"url": "https://example.org/mcp"}}`, see below.         |
 

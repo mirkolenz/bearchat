@@ -3,49 +3,67 @@ import { z } from "zod";
 
 import { storeBlob } from "@/lib/blobs";
 import { imageFormat, isImageName } from "@/lib/convert";
-import { deleteFiles, listFiles, readBlob, readFile, updateFile, writeFile } from "@/lib/files";
+import {
+  deleteFiles,
+  listEntries,
+  readBlob,
+  readFile,
+  renameFile,
+  updateFile,
+  writeFile,
+} from "@/lib/files";
 import { type ContentResult, contentModelOutput } from "@/lib/tools/content";
 import { rangeSchema, sliceRange } from "@/lib/tools/range";
 
-const nameSchema = z.object({
-  name: z.string().describe("File name without directories, such as notes.md"),
+const pathSchema = z.object({
+  path: z.string().describe("File path, such as notes.md or docs/notes.md"),
 });
 
 export const fileTools = {
   list_files: tool({
-    description: "List the files in the browser's private file storage with their sizes in bytes.",
-    inputSchema: z.object({}),
-    execute: async () => (await listFiles()).map(({ name, size }) => ({ name, size })),
+    description:
+      "List the files and folders in the browser's private file storage recursively, " +
+      "files with their sizes in bytes.",
+    inputSchema: z.object({
+      folder: z.string().optional().describe("Folder to list, such as docs, all files by default"),
+    }),
+    execute: async ({ folder }) =>
+      (await listEntries(folder)).map(({ path, file }) =>
+        file === undefined ? { path, folder: true } : { path, size: file.size },
+      ),
   }),
   read_file: tool({
     description:
       "Read a text file from the browser's private file storage, optionally only a range of lines.",
-    inputSchema: nameSchema.extend(rangeSchema("line").shape),
-    execute: async ({ name, ...range }) => {
+    inputSchema: pathSchema.extend(rangeSchema("line").shape),
+    execute: async ({ path, ...range }) => {
       // the line breaks stay attached, so joining restores the exact text
-      const lines = (await readFile(name)).split(/(?<=\n)/);
+      const lines = (await readFile(path)).split(/(?<=\n)/);
       return { total_lines: lines.length, content: sliceRange(lines, range).join("") };
     },
   }),
   read_media: tool({
     description: "Look at an image file from the browser's private file storage.",
-    inputSchema: nameSchema,
+    inputSchema: pathSchema,
     // stored images are already converted, since only they may carry the image extension
-    execute: async ({ name }): Promise<ContentResult> => {
-      if (!isImageName(name)) {
-        throw new Error(`${name} is not an image`);
+    execute: async ({ path }): Promise<ContentResult> => {
+      if (!isImageName(path)) {
+        throw new Error(`${path} is not an image`);
       }
 
-      const uri = await storeBlob(await readBlob(name));
-      return { content: [{ type: "resource_link", uri, name, mimeType: imageFormat.mediaType }] };
+      const uri = await storeBlob(await readBlob(path));
+      return {
+        content: [{ type: "resource_link", uri, name: path, mimeType: imageFormat.mediaType }],
+      };
     },
     toModelOutput: ({ output }) => contentModelOutput(output),
   }),
   write_file: tool({
-    description: "Create or overwrite a text file in the browser's private file storage.",
-    inputSchema: nameSchema.extend({ content: z.string().describe("Complete text of the file") }),
-    execute: async ({ name, content }) => {
-      await writeFile(name, content);
+    description:
+      "Create or overwrite a text file in the browser's private file storage, creating its folders.",
+    inputSchema: pathSchema.extend({ content: z.string().describe("Complete text of the file") }),
+    execute: async ({ path, content }) => {
+      await writeFile(path, content);
       return "written";
     },
   }),
@@ -53,7 +71,7 @@ export const fileTools = {
     description:
       "Edit a text file in the browser's private file storage by exact text replacements, " +
       "applied in order. Each old_text must occur exactly once, otherwise no edit is applied.",
-    inputSchema: nameSchema.extend({
+    inputSchema: pathSchema.extend({
       edits: z
         .array(
           z.object({
@@ -64,8 +82,8 @@ export const fileTools = {
         .min(1)
         .describe("Replacements applied in order, each to the result of the previous one"),
     }),
-    execute: async ({ name, edits }) => {
-      await updateFile(name, (text) =>
+    execute: async ({ path, edits }) => {
+      await updateFile(path, (text) =>
         edits.reduce((content, { old_text: search, new_text: replacement }) => {
           const index = content.indexOf(search);
 
@@ -83,12 +101,29 @@ export const fileTools = {
       return "edited";
     },
   }),
+  move_file: tool({
+    description:
+      "Rename or move a file or folder in the browser's private file storage to a path that does not exist.",
+    inputSchema: pathSchema.extend({
+      target: z.string().describe("New path, such as archive/notes.md"),
+    }),
+    execute: async ({ path, target }) => {
+      await renameFile(path, target);
+      return "moved";
+    },
+  }),
   delete_files: tool({
     description:
-      "Delete files from the browser's private file storage, none of them if one is missing.",
-    inputSchema: z.object({ names: z.array(nameSchema.shape.name).min(1) }),
-    execute: async ({ names }) => {
-      await deleteFiles(names);
+      "Delete files and folders with their content from the browser's private file storage, " +
+      "none of them if one is missing.",
+    inputSchema: z.object({
+      paths: z
+        .array(z.string())
+        .min(1)
+        .describe("Paths of files or folders, such as notes.md or docs"),
+    }),
+    execute: async ({ paths }) => {
+      await deleteFiles(paths);
       return "deleted";
     },
   }),

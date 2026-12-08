@@ -55,6 +55,7 @@ export const de: Translations = {
     select: "Auswählen",
     selectAll: "Alle auswählen",
     selected: "{{count}} ausgewählt",
+    clear: "Auswahl aufheben",
   },
   sidebar: {
     searchChats: "Chats durchsuchen",
@@ -66,12 +67,17 @@ export const de: Translations = {
     signOut: "Abmelden",
   },
   files: {
-    upload: "Dateien hochladen",
+    upload: "Hochladen",
+    uploadFolder: "Ordner hochladen",
+    newFolder: "Neuer Ordner",
+    name: "Name",
+    search: "Dateien durchsuchen",
     empty: "Keine Dateien",
     emptyHint:
-      "Laden Sie Bilder, Dokumente oder Textdateien hoch oder ziehen Sie sie hierher. Vom Modell geschriebene Dateien erscheinen ebenfalls hier.",
+      "Laden Sie Bilder, Dokumente, Textdateien, Ordner oder Zip-Archive hoch oder ziehen Sie sie hierher. Vom Modell geschriebene Dateien erscheinen ebenfalls hier.",
     actions: "Dateiaktionen",
     notAdded: "{{name}} wurde nicht hinzugefügt",
+    failed: "Die Dateien konnten nicht geändert werden",
   },
   chat: {
     serverUnavailable: "Der MCP-Server {{server}} ist nicht erreichbar",
@@ -237,6 +243,8 @@ export const de: Translations = {
     imagesUnsupported: "Bilder können in diesem Browser nicht verarbeitet werden",
     unsupportedFile: "{{name}} ist weder ein Bild noch ein Dokument noch eine Textdatei",
     conversionFailed: "{{name}} konnte nicht konvertiert werden: {{error}}",
+    archiveTooLarge:
+      "{{name}} ist zu groß zum Entpacken, Archive dürfen höchstens {{entries}} Dateien und {{size}} enthalten",
     noContent: "{{name}} hat keinen Inhalt",
     summaryIncomplete: "Die Zusammenfassung passte nicht in das Kontextfenster",
     notEmbedded: "Der Chat „{{title}}“ enthält Inhalte, die nicht eingebettet sind",
