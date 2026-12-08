@@ -39,14 +39,18 @@ The operator configures a deployment through an optional `config.json` next to `
 All options are optional, and unknown keys are rejected.
 Each build ships `config.schema.json`, so editors validate the file when it starts with `"$schema": "./config.schema.json"`.
 
-| Option     | Default      | Description                                                                          |
-| ---------- | ------------ | ------------------------------------------------------------------------------------ |
-| `title`    | `"BearChat"` | Name shown in the interface.                                                         |
-| `baseURL`  | unset        | Inference endpoint such as `"/v1"`. Users enter one themselves if unset.             |
-| `auth`     | `"token"`    | `"token"` keeps the token in `sessionStorage`, `"cookie"` delegates it to the proxy. |
-| `models`   | unset        | Allowlist of model ids to show, in this order. All listed models are shown if unset. |
-| `defaults` | `{}`         | Settings that users start from and can change, see below.                            |
-| `locked`   | `{}`         | Settings fixed to these values, whose controls are hidden.                           |
+| Option            | Default      | Description                                                                              |
+| ----------------- | ------------ | ---------------------------------------------------------------------------------------- |
+| `title`           | `"BearChat"` | Name shown in the interface.                                                             |
+| `baseURL`         | unset        | Inference endpoint such as `"/v1"`. Users enter one themselves if unset.                 |
+| `auth`            | `"token"`    | `"token"` keeps the token in `sessionStorage`, `"cookie"` delegates it to the proxy.     |
+| `models`          | unset        | Allowlist of model ids to show, in this order. All listed models are shown if unset.     |
+| `reasoningLevels` | `{}`         | Allowlists of reasoning levels by model id, in this order. Models without one allow all. |
+| `defaults`        | `{}`         | Settings that users start from and can change, see below.                                |
+| `locked`          | `{}`         | Settings fixed to these values, whose controls are hidden.                               |
+
+Chat templates may reject reasoning levels they do not know, such as Qwen3.8, which accepts `{"qwen3.8-27b": ["provider-default", "low", "medium", "xhigh"]}`.
+A level the chat's model does not accept falls back to the default, or to the first level of the model, while a locked level must be accepted by every model with an allowlist.
 
 If `baseURL` points to a server that needs no token, the app skips the sign-in and hides the sign-out button.
 The build uses relative paths, so it can be served under any path such as `/chat/` without rebuilding.

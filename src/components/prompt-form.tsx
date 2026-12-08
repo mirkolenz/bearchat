@@ -90,7 +90,7 @@ export function PromptForm({
   const hasServers = servers.length > 0;
   const [picker, setPicker] = useState<"resources" | "prompts">();
   const showMode = hasServers && !lockedSettings.has("mode");
-  const showReasoning = !lockedSettings.has("reasoning");
+  const showReasoning = !lockedSettings.has("reasoning") && settings.reasoningLevels.length > 1;
   const dictationLabel = t(($) => $.composer[dictation.listening ? "stopDictation" : "dictate"]);
   const context =
     contextLength !== undefined && contextUsed !== undefined
@@ -244,7 +244,7 @@ export function PromptForm({
               {(showReasoning || showMode) && <DropdownMenuSeparator />}
               {showReasoning && (
                 <OptionSubmenu
-                  option={reasoningOption}
+                  option={reasoningOption(settings.reasoningLevels)}
                   value={settings.reasoning}
                   onChange={(reasoning) => onSettingsChange({ reasoning })}
                 />
@@ -337,7 +337,7 @@ export function PromptForm({
           )}
           {showReasoning && (
             <OptionPicker
-              option={reasoningOption}
+              option={reasoningOption(settings.reasoningLevels)}
               className="max-sm:hidden"
               value={settings.reasoning}
               onChange={(reasoning) => onSettingsChange({ reasoning })}

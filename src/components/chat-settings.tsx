@@ -32,8 +32,8 @@ import { InputGroupButton } from "@/components/ui/input-group";
 import { t } from "@/i18n";
 import type { Model } from "@/lib/connection";
 import { isTouchScreen } from "@/lib/pointer";
-import type { Settings } from "@/lib/settings";
-import { executionModes, reasoningLevels } from "@/lib/schemas";
+import { type Settings } from "@/lib/settings";
+import { executionModes, type ReasoningLevel } from "@/lib/schemas";
 
 const modeIcons: Record<Settings["mode"], LucideIcon> = {
   allow: ShieldOffIcon,
@@ -89,12 +89,15 @@ interface Option<T extends string> {
   icons?: Record<T, LucideIcon>;
 }
 
-export const reasoningOption: Option<Settings["reasoning"]> = {
-  label: t(($) => $.options.reasoning),
-  values: reasoningLevels,
-  valueLabel: (value) => t(($) => $.options.reasoningLevels[value]),
-  icon: BrainIcon,
-};
+/** The reasoning levels that a model accepts. */
+export function reasoningOption(levels: readonly ReasoningLevel[]): Option<ReasoningLevel> {
+  return {
+    label: t(($) => $.options.reasoning),
+    values: levels,
+    valueLabel: (value) => t(($) => $.options.reasoningLevels[value]),
+    icon: BrainIcon,
+  };
+}
 
 export const modeOption: Option<Settings["mode"]> = {
   label: t(($) => $.options.mode),

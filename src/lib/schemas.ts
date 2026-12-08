@@ -28,6 +28,7 @@ export const reasoningLevels = [
   "xhigh",
   "max",
 ] as const;
+export type ReasoningLevel = (typeof reasoningLevels)[number];
 // The name prefixes the server's tools as `name__tool`, so it cannot contain the separator.
 export const mcpServerNameSchema = z.string().regex(/^[a-zA-Z0-9-]{1,16}$/);
 export const mcpServerURLSchema = z.url({ protocol: /^https?$/ });
@@ -65,6 +66,12 @@ export const configSchema = z
     baseURL: z.string().optional().describe("Inference endpoint, relative to the page or absolute"),
     auth: z.enum(["token", "cookie"]).default("token"),
     models: z.array(z.string()).optional().describe("Allowlist of model ids, in this order"),
+    reasoningLevels: z
+      .record(z.string(), z.array(z.enum(reasoningLevels)).min(1))
+      .default({})
+      .describe(
+        "Allowlists of reasoning levels by model id, in this order, for models that reject others",
+      ),
     defaults: z.strictObject(settingsSchema.shape).partial().default({}),
     locked: z
       .strictObject(settingsSchema.shape)
@@ -74,6 +81,29 @@ export const configSchema = z
   })
   .check((context) => {
     const config = context.value;
+
+    // a lock must never be ignored, while a default falls back per model
+    const locked = config.locked.reasoning;
+
+    for (const [model, levels] of Object.entries(config.reasoningLevels)) {
+      if (config.models?.includes(model) === false) {
+        context.issues.push({
+          code: "custom",
+          input: model,
+          path: ["reasoningLevels", model],
+          message: "The model is not in models",
+        });
+      }
+
+      if (locked !== undefined && !levels.includes(locked)) {
+        context.issues.push({
+          code: "custom",
+          input: locked,
+          path: ["locked", "reasoning"],
+          message: `The model ${model} does not accept the reasoning level`,
+        });
+      }
+    }
 
     if (config.auth === "cookie" && config.baseURL === undefined) {
       context.issues.push({

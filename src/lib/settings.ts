@@ -2,7 +2,13 @@ import { z } from "zod";
 
 import { config } from "@/lib/config";
 import type { Model } from "@/lib/connection";
-import { chatSettingsSchema, jsonSchema, type SettingKey, settingsSchema } from "@/lib/schemas";
+import {
+  chatSettingsSchema,
+  jsonSchema,
+  type ReasoningLevel,
+  type SettingKey,
+  settingsSchema,
+} from "@/lib/schemas";
 import { createStore } from "@/lib/store";
 
 // Settings are resolved from these layers, later ones take precedence:
@@ -40,7 +46,7 @@ const resolvedSchema = z.object({
 
 export type Settings = z.infer<typeof resolvedSchema>;
 // settings once the model has been resolved against the models the server offers
-export type ResolvedSettings = Settings & { model: string };
+export type ResolvedSettings = Settings & Omit<Model, "id"> & { model: string };
 export type ChatSettings = z.infer<typeof chatSettingsSchema>;
 // stored as written and validated when resolved, so one outdated field does not discard the others
 type UserLayer = Record<string, unknown>;
@@ -79,15 +85,23 @@ export function useUserSettings(): Settings {
 }
 
 /**
- * The settings of a chat, whose model falls back to the first one served if the chat's or user's is not.
+ * Falls back to the first model served if the chat's or user's is not,
+ * and to the default or the first reasoning level the model accepts.
+ */
+function withServedModel(settings: Settings, models: Model[]): ResolvedSettings {
+  const { id, ...served } = models.find((model) => model.id === settings.model) ?? models[0];
+  const accepted = (level: ReasoningLevel) => served.reasoningLevels.includes(level);
+  const reasoning =
+    [settings.reasoning, base.reasoning].find(accepted) ?? served.reasoningLevels[0];
+  return { ...settings, ...served, model: id, reasoning };
+}
+
+/**
+ * The settings of a chat.
  * As a hook, the React Compiler keeps its result the same object until an input changes.
  */
 export function useChatSettings(chat: ChatSettings, models: Model[]): ResolvedSettings {
-  const resolved = resolveSettings(useUserSettings(), chat);
-  return {
-    ...resolved,
-    model: models.find((model) => model.id === resolved.model)?.id ?? models[0].id,
-  };
+  return withServedModel(resolveSettings(useUserSettings(), chat), models);
 }
 
 export function updateUserSettings(patch: Partial<Settings>) {

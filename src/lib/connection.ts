@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { t } from "@/i18n";
 import { config } from "@/lib/config";
-import { jsonSchema } from "@/lib/schemas";
+import { jsonSchema, reasoningLevels } from "@/lib/schemas";
 import { errorMessage } from "@/lib/utils";
 
 const connectionSchema = z.object({ baseURL: z.string(), apiKey: z.string().optional() });
@@ -18,6 +18,11 @@ const modelsSchema = z.object({
       .transform((model) => ({
         id: model.id,
         contextLength: model.max_model_len ?? model.context_length,
+        // the levels its chat template accepts, all unless the deployment limits them
+        // own keys only, so that model ids such as constructor cannot hit the prototype
+        reasoningLevels: Object.hasOwn(config.reasoningLevels, model.id)
+          ? config.reasoningLevels[model.id]
+          : reasoningLevels,
       })),
   ),
 });
