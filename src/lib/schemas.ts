@@ -15,6 +15,20 @@ export const jsonSchema = z.string().transform((text, context): unknown => {
   }
 });
 
+// the reasons a reply can end for, see FinishReason of the AI SDK
+const finishReasons = [
+  "stop",
+  "length",
+  "content-filter",
+  "tool-calls",
+  "error",
+  "interrupted",
+  "other",
+] as const;
+
+// why the agent's loop ended, see StoppedBy of the AI SDK
+const stopCauses = ["model", "stop-condition", "tool-without-execute", "approval"] as const;
+
 const timestamp = z.int().nonnegative().describe("Milliseconds since the Unix epoch");
 const tokens = z.int().nonnegative();
 
@@ -124,7 +138,10 @@ export const metadataSchema = z
     finishedAt: timestamp.optional(),
     inputTokens: tokens.optional(),
     outputTokens: tokens.optional(),
-    totalTokens: tokens.optional(),
+    // the prompt and output of the reply's last step, which the next request starts from
+    contextTokens: tokens.optional(),
+    finishReason: z.enum(finishReasons).optional(),
+    stoppedBy: z.enum(stopCauses).optional(),
   })
   .optional();
 

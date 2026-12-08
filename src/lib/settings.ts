@@ -104,6 +104,11 @@ export function useChatSettings(chat: ChatSettings, models: Model[]): ResolvedSe
   return withServedModel(resolveSettings(useUserSettings(), chat), models);
 }
 
+/** The current settings of a chat outside of React, such as for a reply that runs in the background. */
+export function currentChatSettings(chat: ChatSettings, models: Model[]): ResolvedSettings {
+  return withServedModel(resolveSettings(userSettings.get(), chat), models);
+}
+
 export function updateUserSettings(patch: Partial<Settings>) {
   userLayer = { ...userLayer, ...patch };
   localStorage.setItem(storageKey, JSON.stringify(userLayer));

@@ -11,6 +11,7 @@ import {
 import {
   BrainIcon,
   CheckIcon,
+  CircleAlertIcon,
   CopyIcon,
   FastForwardIcon,
   FileTextIcon,
@@ -63,7 +64,7 @@ import {
 } from "@/components/ui/trace";
 import { compactNumber, decimalNumber, secondsDuration, t } from "@/i18n";
 import { useBlobURL } from "@/lib/blobs";
-import { type ChatMessage, messageText } from "@/lib/chat";
+import { type ChatMessage, maxSteps, messageText, stopReason } from "@/lib/chat";
 import { speak } from "@/lib/speech";
 import { type ContentResult, contentResultSchema } from "@/lib/tools/content";
 import { cn, now, secondsBetween } from "@/lib/utils";
@@ -99,6 +100,7 @@ export const ChatMessageView = memo(function ChatMessageView({
   const isUser = message.role === "user";
   const files = message.parts.filter(isFileUIPart);
   const text = messageText(message);
+  const stopped = isUser || streaming ? undefined : stopReason(message);
 
   if (editing) {
     return (
@@ -142,6 +144,14 @@ export const ChatMessageView = memo(function ChatMessageView({
               return null;
           }
         })}
+        {stopped && (
+          <TraceLine status="error">
+            <TraceIcon>
+              <CircleAlertIcon />
+            </TraceIcon>
+            <TraceTitle>{t(($) => $.message.stopped[stopped], { steps: maxSteps })}</TraceTitle>
+          </TraceLine>
+        )}
         {/* hidden instead of removed while streaming, so the reply does not jump once it ends */}
         <MessageFooter
           inert={streaming}
@@ -430,7 +440,7 @@ function Reasoning({ part, streaming }: { part: ReasoningUIPart; streaming: bool
   );
 }
 
-function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {

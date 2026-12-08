@@ -85,7 +85,7 @@ export function PromptForm({
   const dictation = useDictation((spoken) =>
     setText((current) => [current, spoken].filter(Boolean).join(" ")),
   );
-  const contextLength = models.find((model) => model.id === settings.model)?.contextLength;
+  const { contextLength } = settings;
   const servers = enabledServers(settings);
   const hasServers = servers.length > 0;
   const [picker, setPicker] = useState<"resources" | "prompts">();

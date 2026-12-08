@@ -7,9 +7,10 @@ import {
   DirectChatTransport,
   getToolName,
   isFileUIPart,
+  isReasoningUIPart,
   isTextUIPart,
+  isStepCount,
   isToolUIPart,
-  stepCountIs,
   ToolLoopAgent,
   type ToolUIPart,
   type UIMessage,
@@ -23,6 +24,7 @@ import { t } from "@/i18n";
 import { blobHash, loadBlob } from "@/lib/blobs";
 import { metadataSchema } from "@/lib/schemas";
 import type { Connection } from "@/lib/connection";
+import { encodeError } from "@/lib/errors";
 import { type ServerErrorHandler, toolServer } from "@/lib/mcp";
 import type { ResolvedSettings } from "@/lib/settings";
 import { createTools } from "@/lib/tools";
@@ -82,6 +84,35 @@ export function settleToolCalls(message: ChatMessage): ChatMessage {
   });
 }
 
+/** Why a reply ended early, undefined if it ended normally, failed, or was stopped by the user. */
+export function stopReason(
+  message: ChatMessage,
+): "length" | "content-filter" | "tool-calls" | "noAnswer" | "other" | undefined {
+  const { finishReason: reason, stoppedBy } = message.metadata ?? {};
+
+  switch (reason) {
+    case undefined:
+      return undefined;
+    // such as a tool call that the server could not parse, which leaves only the reasoning
+    case "stop": {
+      const last = message.parts.findLast(
+        (part) => isTextUIPart(part) || isReasoningUIPart(part) || isToolUIPart(part),
+      );
+      return last?.type === "text" && last.text.trim() !== "" ? undefined : "noAnswer";
+    }
+    // the agent also ends with tool calls when they wait for approval
+    case "tool-calls":
+      return stoppedBy === "stop-condition" ? reason : undefined;
+    case "length":
+    case "content-filter":
+      return reason;
+    default:
+      return "other";
+  }
+}
+
+// the default of 20 steps cuts off longer tasks with the file tools
+export const maxSteps = 100;
 const approvals = {
   allow: "approved",
   ask: "user-approval",
@@ -185,8 +216,7 @@ async function createAgent(
     tools,
     // sorted by name, so the tool definitions stay a stable part of the cached prompt prefix
     toolOrder: [],
-    // the default of 20 steps cuts off longer tasks with the file tools
-    stopWhen: stepCountIs(100),
+    stopWhen: isStepCount(maxSteps),
     experimental_download: blobDownloader(),
     toolApproval: ({ toolCall }) =>
       approved.has(toolCall.toolName) ? "approved" : approvals[settings.mode],
@@ -196,12 +226,13 @@ async function createAgent(
 /** Builds the agent per request, so it always uses the current settings and tools. */
 export function createTransport(
   connection: Connection,
-  settings: ResolvedSettings,
+  currentSettings: () => ResolvedSettings,
   threadId: string,
   onServerError: ServerErrorHandler,
 ): ChatTransport<ChatMessage> {
   return {
     sendMessages: async (options) => {
+      const settings = currentSettings();
       let waiting = true;
       // the attachments are read while the MCP servers are reached
       const [agent, prepared] = await Promise.all([
@@ -224,6 +255,7 @@ export function createTransport(
       );
       const transport = new DirectChatTransport({
         agent,
+        onError: encodeError,
         messageMetadata: ({ part }) => {
           switch (part.type) {
             case "start":
@@ -236,12 +268,16 @@ export function createTransport(
               }
 
               return undefined;
+            // each step sends the whole conversation, so the last one tells how much of the context it fills
+            case "finish-step":
+              return { contextTokens: part.usage.totalTokens };
             case "finish":
               return {
                 finishedAt: now(),
                 inputTokens: part.totalUsage.inputTokens,
                 outputTokens: part.totalUsage.outputTokens,
-                totalTokens: part.totalUsage.totalTokens,
+                finishReason: part.finishReason,
+                stoppedBy: part.stoppedBy,
               };
             default:
               return undefined;

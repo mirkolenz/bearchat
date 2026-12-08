@@ -173,6 +173,22 @@ export function watchThreadIds(listener: (ids: ReadonlySet<string>) => void): ()
   return threadList.subscribe(notify);
 }
 
+/**
+ * Calls the listener with the ids of the chats that disappear from the list, also when another tab deletes them,
+ * until the returned function is called. New and temporary chats are not listed, so they never count.
+ */
+export function watchDeletedThreads(listener: (ids: string[]) => void): () => void {
+  let listed: ReadonlySet<string> = new Set();
+  return watchThreadIds((ids) => {
+    const deleted = [...listed.difference(ids)];
+    listed = ids;
+
+    if (deleted.length > 0) {
+      listener(deleted);
+    }
+  });
+}
+
 /** The chats, most recently updated first. */
 export function useThreads(): Thread[] {
   return threadList.useValue();

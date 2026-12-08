@@ -1,13 +1,15 @@
 import { useChat } from "@ai-sdk/react";
-import { type FileUIPart, lastAssistantMessageIsCompleteWithApprovalResponses } from "ai";
+import type { FileUIPart } from "ai";
 import { GhostIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { ChatMessageView } from "@/components/chat-message";
+import { ChatMessageView, CopyButton } from "@/components/chat-message";
 import { Logo } from "@/components/logo";
+import { isReplying, openChat, persistChat, showChat, stopChat } from "@/components/open-chats";
 import { PromptForm } from "@/components/prompt-form";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Empty,
   EmptyDescription,
@@ -27,25 +29,19 @@ import { toast } from "@/components/ui/toast";
 import { TraceLine, TraceTitle } from "@/components/ui/trace";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { t } from "@/i18n";
-import { type ChatMessage, continueRequest, createTransport, settleToolCalls } from "@/lib/chat";
+import { type ChatMessage, continueRequest } from "@/lib/chat";
 import { config } from "@/lib/config";
 import type { Session } from "@/lib/connection";
-import { type PromptMessages, type ServerErrorHandler, serverTools } from "@/lib/mcp";
-import { type LoadedThread, saveThread, threadSaver, updateThread } from "@/lib/threads";
+import { errorReport } from "@/lib/errors";
+import { type PromptMessages, serverTools } from "@/lib/mcp";
+import { type LoadedThread, saveThread, updateThread } from "@/lib/threads";
 import { openThread, type Route } from "@/lib/route";
-import { chatSettingsSchema, metadataSchema } from "@/lib/schemas";
+import { chatSettingsSchema } from "@/lib/schemas";
 import { type Settings, updateUserSettings, useChatSettings } from "@/lib/settings";
-import { errorMessage, now } from "@/lib/utils";
+import { now } from "@/lib/utils";
 
 // Streamed text arrives in many small chunks, so the chat re-renders at most this often while it streams.
 const renderInterval = 50;
-
-const reportServerError: ServerErrorHandler = (server, error) =>
-  toast.add({
-    type: "error",
-    title: t(($) => $.chat.serverUnavailable, { server }),
-    description: errorMessage(error),
-  });
 
 interface ThreadProps {
   route: Route;
@@ -53,11 +49,7 @@ interface ThreadProps {
   session: Session;
 }
 
-export function Thread({
-  route: { id, temporary },
-  thread: initial,
-  session: { connection, models },
-}: ThreadProps) {
+export function Thread({ route: { id, temporary }, thread: initial, session }: ThreadProps) {
   useEffect(() => {
     if (initial.skipped > 0) {
       toast.add({
@@ -66,8 +58,10 @@ export function Thread({
       });
     }
   }, [initial.skipped]);
-  const [chatSettings, setChatSettings] = useState(initial.settings);
-  const settings = useChatSettings(chatSettings, models);
+  // a chat whose reply still runs is shown as it is, instead of as it was loaded
+  const [open] = useState(() => openChat(id, temporary, initial, session));
+  useEffect(() => showChat(open), [open]);
+  const settings = useChatSettings(open.settings.useValue(), session.models);
   const snapshot = chatSettingsSchema.parse(settings);
 
   // Connects to the MCP servers before the first message, whose request reports the servers that cannot be reached.
@@ -75,61 +69,17 @@ export function Thread({
     void serverTools(settings, () => undefined);
   }, [settings]);
 
-  const [save] = useState(() =>
-    threadSaver(id, initial, (forkId) => {
-      toast.add({
-        title: t(($) => $.chat.changedElsewhere),
-        description: t(($) => $.chat.changedElsewhereHint),
-      });
-      openThread(forkId);
-    }),
-  );
-
-  const persist = (messages: ChatMessage[]) => {
-    if (!temporary) {
-      void save(snapshot, messages);
-    }
-  };
-
-  const {
-    messages,
-    setMessages,
-    sendMessage,
-    regenerate,
-    stop,
-    status,
-    error,
-    addToolApprovalResponse,
-  } = useChat<ChatMessage>({
-    id,
-    messages: initial.messages,
-    messageMetadataSchema: metadataSchema,
-    transport: createTransport(connection, settings, id, reportServerError),
-    throttle: renderInterval,
-    // resumes the agent once every pending tool call has been approved or denied
-    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
-    // also called after errors and aborts, so partial responses are kept
-    onFinish: ({ messages }) => {
-      // only the reply that just ended can hold unfinished tool calls
-      const last = messages.at(-1);
-      const next = last === undefined ? messages : messages.with(-1, settleToolCalls(last));
-
-      if (next.at(-1) !== last) {
-        setMessages(next);
-      }
-
-      persist(next);
-    },
-  });
-  const busy = status === "submitted" || status === "streaming";
+  const { messages, setMessages, sendMessage, regenerate, status, error, addToolApprovalResponse } =
+    useChat({ chat: open.chat, throttle: renderInterval });
+  const busy = isReplying(status);
   const contextUsed = messages.findLast((message) => message.role === "assistant")?.metadata
-    ?.totalTokens;
+    ?.contextTokens;
 
   // Changes apply to the user settings, and chat-scoped keys are also stored with the chat.
   const changeSettings = (patch: Partial<Settings>) => {
     updateUserSettings(patch);
-    const next = { ...chatSettings, ...chatSettingsSchema.parse(patch) };
-    setChatSettings(next);
+    const next = { ...open.settings.get(), ...chatSettingsSchema.parse(patch) };
+    open.settings.set(next);
 
     if (!temporary) {
       void updateThread(id, { settings: next });
@@ -149,7 +99,7 @@ export function Thread({
 
     setMessages((current) => {
       const next = edit(current);
-      persist(next);
+      persistChat(open, next);
       return next;
     });
   };
@@ -243,17 +193,7 @@ export function Thread({
                   </TraceLine>
                 </MessageScrollerItem>
               )}
-              {error && (
-                <Alert variant="destructive">
-                  <AlertTitle>{t(($) => $.chat.requestFailed)}</AlertTitle>
-                  <AlertDescription>{error.message}</AlertDescription>
-                  <AlertAction>
-                    <Button size="sm" variant="outline" onClick={() => void regenerate()}>
-                      {t(($) => $.common.retry)}
-                    </Button>
-                  </AlertAction>
-                </Alert>
-              )}
+              {error && <RequestError error={error} onRetry={() => void regenerate()} />}
             </MessageScrollerContent>
           </MessageScrollerViewport>
           <MessageScrollerButton aria-label={t(($) => $.app.scrollToEnd)} />
@@ -261,14 +201,47 @@ export function Thread({
       </MessageScrollerProvider>
       <PromptForm
         busy={busy}
-        models={models}
+        models={session.models}
         settings={settings}
         contextUsed={contextUsed}
         onSettingsChange={changeSettings}
         onSubmit={(text, files) => send(text, files)}
         onInsertMessages={insert}
-        onStop={() => void stop()}
+        onStop={() => stopChat(open)}
       />
     </>
+  );
+}
+
+function RequestError({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  const { title, message, details } = errorReport(error);
+
+  return (
+    <Alert variant="destructive">
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription>
+        {message && <p>{message}</p>}
+        <Collapsible>
+          <div className="flex items-center gap-1">
+            <CollapsibleTrigger
+              render={<Button variant="link" size="xs" className="px-0 text-current" />}
+            >
+              {t(($) => $.chat.errorDetails)}
+            </CollapsibleTrigger>
+            <CopyButton text={details} />
+          </div>
+          <CollapsibleContent>
+            <pre className="max-h-64 overflow-auto overscroll-contain rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap text-foreground">
+              {details}
+            </pre>
+          </CollapsibleContent>
+        </Collapsible>
+      </AlertDescription>
+      <AlertAction>
+        <Button size="sm" variant="outline" onClick={onRetry}>
+          {t(($) => $.common.retry)}
+        </Button>
+      </AlertAction>
+    </Alert>
   );
 }
