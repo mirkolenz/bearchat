@@ -19,7 +19,6 @@ import type { ChatSettings } from "@/lib/settings";
 import { createStore } from "@/lib/store";
 import { agentReply } from "@/lib/tools/agents";
 import { contentResultSchema } from "@/lib/tools/content";
-import { forgetPythonState } from "@/lib/tools/python";
 import { downloadFile, exclusive, memoize, now } from "@/lib/utils";
 
 const importedSettingsSchema = chatSettingsSchema.omit({ mode: true });
@@ -350,10 +349,6 @@ export function updateThread(id: string, patch: Partial<Pick<Thread, "title" | "
 
 /** Deletes chats with their messages in one transaction, and the blobs no other chat references. */
 export function deleteThreads(ids: readonly string[]) {
-  for (const id of ids) {
-    forgetPythonState(id);
-  }
-
   return db.transaction("rw", db.threads, db.messages, db.blobs, async () => {
     const rows = await Promise.all(ids.map((id) => messagesOf(id).toArray()));
     await Promise.all(ids.map((id) => messageKeysOf(id).delete()));

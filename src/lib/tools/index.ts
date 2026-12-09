@@ -7,7 +7,7 @@ import { createAgentTools, type RunAgent } from "@/lib/tools/agents";
 import { createAskTools } from "@/lib/tools/ask";
 import { createChatTools } from "@/lib/tools/chats";
 import { fileTools } from "@/lib/tools/files";
-import { createPythonTools, preloadPython } from "@/lib/tools/python";
+import { preloadPython, pythonFileTools, pythonTools } from "@/lib/tools/python";
 import { todoTools } from "@/lib/tools/todo";
 
 /** Starts loading the large tools that new chats offer, so that their first use does not wait for them. */
@@ -39,9 +39,7 @@ export async function createTools(
     ...createAskTools(agent),
     ...(settings.fileTools ? fileTools : {}),
     ...(settings.chatTools ? createChatTools(threadId) : {}),
-    ...(settings.pythonTool
-      ? createPythonTools(settings.fileTools, agent ? undefined : threadId)
-      : {}),
+    ...(settings.pythonTool ? (settings.fileTools ? pythonFileTools : pythonTools) : {}),
     ...(settings.agentTools ? createAgentTools(runAgent, settings.reasoningLevels) : {}),
   };
 

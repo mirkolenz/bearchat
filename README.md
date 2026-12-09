@@ -19,7 +19,7 @@ It runs entirely in the browser, so any static file server can host it.
   They skip the clutter of operating systems and version control, such as `.DS_Store`, `Thumbs.db` and `.git`.
   Uploaded folders merge into existing ones, and files whose names are taken are numbered, such as `report-2.md`.
   The files are available to Python through `open()`, `pathlib`, `os` and imports, which behave as in CPython except for the file metadata of `os.stat()`, and packages need an `__init__.py`.
-  Python keeps its variables across the runs of a chat and can also run a stored script.
+  Each Python run starts from a fresh interpreter.
   Attachments belong to a single chat, while files persist across chats.
   The model reads at most a tenth of the context window of each tool result, its start and end with a note on what was cut, while the chat keeps the whole result.
 - The system prompt and the tool definitions only change with the settings, the skills and the MCP servers, while user messages start with the time they were sent, so servers reuse the cached prompt prefix across the replies, summaries and agents of a chat.

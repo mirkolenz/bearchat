@@ -13,28 +13,12 @@ import {
   type WritePosition,
   writeFile,
 } from "@/lib/files";
-import { errorMessage, exclusive, lazy } from "@/lib/utils";
+import { errorMessage, lazy } from "@/lib/utils";
 
 // Monty is loaded on first use, since its WebAssembly build is large.
 const loadMonty = lazy(() => import("@pydantic/monty/wasm"));
-// Runs of one chat take turns, so a few workers serve the rare parallel runs of different chats.
+// A few workers serve the rare parallel runs.
 const montyPool = lazy(async () => (await loadMonty()).Monty.create({ maxProcesses: 2 }));
-
-/**
- * The globals that runs share, dumped after every run, so that they hold a worker only while they run.
- * The runs take turns under the lock, so that each one starts from the globals of the one before.
- */
-class PythonGlobals {
-  state?: Uint8Array;
-  readonly lock = `python:${crypto.randomUUID()}`;
-}
-
-const chatGlobals = new Map<string, PythonGlobals>();
-
-/** Discards the Python globals of a deleted chat. */
-export function forgetPythonState(threadId: string) {
-  chatGlobals.delete(threadId);
-}
 
 type FileCall = (
   path: string,
@@ -148,110 +132,63 @@ const pythonValue = (_key: string, value: unknown): unknown => {
 };
 
 /**
- * Runs code with the globals, taking turns with the other runs that share them so that none misses theirs.
+ * Runs code in a fresh interpreter, so that no state carries over between runs.
  * Returns the printed output, followed by the value of the last expression as JSON or the traceback.
  */
-function runPython(
-  globals: PythonGlobals,
-  fileCalls: ReadonlyMap<string, FileCall>,
-  source: () => string | Promise<string>,
-): Promise<string> {
-  return exclusive(globals.lock, async () => {
-    const { CollectString, MontyError, NOT_HANDLED } = await loadMonty();
-    // Type checking is left off, since it cannot resolve the imports of the browser's Python files.
-    const session = await (
-      await montyPool()
-    ).checkout({
-      limits,
-      // sleeping would only spend the time limit
-      osPolicy: { timezone: Temporal.Now.timeZoneId(), sleep: "zero" },
-    });
-    const output = new CollectString(maxOutputBytes);
-    let ending: string;
-
-    try {
-      if (globals.state !== undefined) {
-        await session.loadSession(globals.state);
-      }
-
-      const result = await session.feedRun(await source(), {
-        printCallback: output,
-        os: (call, args, kwargs) => {
-          const handler = fileCalls.get(call);
-          return handler === undefined ? NOT_HANDLED : handler(String(args[0]), args, kwargs);
-        },
-      });
-      // as JSON, so that strings show their quotes
-      ending = result === null || result === undefined ? "" : JSON.stringify(result, pythonValue);
-    } catch (error) {
-      // Python errors show their traceback, while a crashed worker loses the globals of this run
-      ending = error instanceof MontyError ? error.display() : errorMessage(error);
-    } finally {
-      // keeps the globals assigned before an exception, while a crashed worker keeps those of the last run
-      await session.dump().then(
-        (state) => {
-          globals.state = state;
-        },
-        () => undefined,
-      );
-      await session.close();
-    }
-
-    return [output.output.trimEnd(), ending].filter(Boolean).join("\n");
+async function runPython(code: string, fileCalls?: ReadonlyMap<string, FileCall>): Promise<string> {
+  const { CollectString, MontyError, NOT_HANDLED } = await loadMonty();
+  // Type checking is left off, since it cannot resolve the imports of the browser's Python files.
+  await using session = await (
+    await montyPool()
+  ).checkout({
+    limits,
+    // sleeping would only spend the time limit
+    osPolicy: { timezone: Temporal.Now.timeZoneId(), sleep: "zero" },
   });
+  const output = new CollectString(maxOutputBytes);
+  let ending: string;
+
+  try {
+    const result = await session.feedRun(code, {
+      printCallback: output,
+      os: (call, args, kwargs) => {
+        const handler = fileCalls?.get(call);
+        return handler === undefined ? NOT_HANDLED : handler(String(args[0]), args, kwargs);
+      },
+    });
+    // as JSON, so that strings show their quotes
+    ending = result === null || result === undefined ? "" : JSON.stringify(result, pythonValue);
+  } catch (error) {
+    // Python errors show their traceback
+    ending = error instanceof MontyError ? error.display() : errorMessage(error);
+  }
+
+  return [output.output.trimEnd(), ending].filter(Boolean).join("\n");
 }
 
 /** Starts loading Monty before the first run needs it, a failure is reported by that run. */
 export const preloadPython = () => void montyPool().catch(() => undefined);
 
-/**
- * The Python tools of a chat, whose runs share its globals.
- * Agents pass no id, since they may run in parallel, so each one gets globals of its own.
- */
-export function createPythonTools(files: boolean, threadId?: string): ToolSet {
-  const globals =
-    threadId === undefined
-      ? new PythonGlobals()
-      : chatGlobals.getOrInsertComputed(threadId, () => new PythonGlobals());
-
-  // retries a failed preload of Monty before the model writes code
-  preloadPython();
-  const fileCalls = files ? pythonFileCalls : new Map<string, FileCall>();
-
-  const run_python = tool({
+/** The run_python tool, with access to the browser's files if they are given. */
+const runPythonTool = (fileCalls?: ReadonlyMap<string, FileCall>) =>
+  tool({
     description:
       "Run Python code in an isolated sandbox and return the printed output and the value of the last expression. " +
-      "Variables, functions and imported modules persist across the runs of this chat. " +
+      "Each run starts from scratch, nothing persists across runs, so pass data between them through files. " +
       "It supports a subset of Python 3.14 with modules such as json, math, statistics, re, datetime, decimal, csv " +
       "and base64, but no third-party packages or network access, " +
       `and each run is limited to ${limits.maxFeedDurationSecs} seconds, ${limits.maxMemory / 1_000_000} MB of memory ` +
       `and ${maxOutputBytes / 1_000} kB of printed output. ` +
-      (files
+      (fileCalls
         ? "The browser's files and folders are the working directory, available through open(), pathlib and os, " +
           "e.g. Path('docs/notes.txt').read_text(), Path('.').rglob('*.md') or os.walk('.'), " +
           "but not os.stat() or os.path.getsize(), and open() supports no '+' and 'x' modes. " +
-          "Python files there can be imported as modules, packages need an __init__.py, " +
-          "and modules run once per chat and are not reloaded after changes."
+          "Python files there can be imported as modules, and packages need an __init__.py."
         : "It has no files."),
     inputSchema: z.object({ code: z.string().describe("Python source code to run") }),
-    execute: ({ code }) => runPython(globals, fileCalls, () => code),
+    execute: ({ code }) => runPython(code, fileCalls),
   });
 
-  if (!files) {
-    return { run_python };
-  }
+export const pythonTools: ToolSet = { run_python: runPythonTool() };
 
-  return {
-    run_python,
-    run_python_file: tool({
-      description:
-        "Run a Python file from the browser's private file storage as the main script, " +
-        "like run_python with the file's current content, so it shares this chat's variables. " +
-        "Unlike an import, it runs the file again on every call.",
-      inputSchema: z.object({
-        path: z.string().describe("Path of the Python file, such as script.py or tools/script.py"),
-      }),
-      execute: ({ path }) => runPython(globals, fileCalls, () => readFile(path)),
-    }),
-  };
-}
+export const pythonFileTools: ToolSet = { run_python: runPythonTool(pythonFileCalls) };
