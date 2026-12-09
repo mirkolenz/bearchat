@@ -32,7 +32,7 @@ import { InputGroupButton } from "@/components/ui/input-group";
 import { t } from "@/i18n";
 import type { Model } from "@/lib/connection";
 import { isTouchScreen } from "@/lib/pointer";
-import { type Settings } from "@/lib/settings";
+import type { Settings } from "@/lib/settings";
 import { executionModes, type ReasoningLevel } from "@/lib/schemas";
 
 const modeIcons: Record<Settings["mode"], LucideIcon> = {

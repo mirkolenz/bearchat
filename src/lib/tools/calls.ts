@@ -23,14 +23,3 @@ export function toolCall<Input>(
   const input = schema.safeParse(part.input);
   return input.success ? { part, input: input.data } : undefined;
 }
-
-/** The calls of the named tool in the messages in order, see toolCall. */
-export function toolCalls<Input>(
-  messages: readonly UIMessage[],
-  name: string,
-  schema: z.ZodType<Input>,
-): { part: ToolPart; input: Input }[] {
-  return messages.flatMap((message) =>
-    message.parts.flatMap((part) => toolCall(part, name, schema) ?? []),
-  );
-}

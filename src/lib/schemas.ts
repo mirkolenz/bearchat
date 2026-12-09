@@ -26,8 +26,8 @@ const finishReasons = [
   "other",
 ] as const;
 
-// why the agent's loop ended, see StoppedBy of the AI SDK
-const stopCauses = ["model", "stop-condition", "tool-without-execute", "approval"] as const;
+// why the agent's loop ended, see StoppedBy of the AI SDK, or a message that the user sent right away
+const stopCauses = ["model", "stop-condition", "tool-without-execute", "approval", "user"] as const;
 
 const timestamp = z.int().nonnegative().describe("Milliseconds since the Unix epoch");
 const tokens = z.int().nonnegative();
@@ -48,8 +48,6 @@ export const mcpServerNameSchema = z.string().regex(/^[a-zA-Z0-9-]{1,16}$/);
 export const mcpServerURLSchema = z.url({ protocol: /^https?$/ });
 // how MCP tools with side effects are handled, built-in and read-only tools always run
 export const executionModes = ["allow", "ask", "deny"] as const;
-// how a subagent that runs beside the replies of a chat ended, see tasks.ts
-export const taskStatuses = ["done", "failed", "stopped", "incomplete"] as const;
 
 /** Settings shared by the deployment, user and chat layers, see settings.ts for how they are resolved. */
 export const settingsSchema = z.object({
@@ -133,13 +131,6 @@ export const configSchema = z
     }
   });
 
-// the end of a subagent in the background, which a message reports to the chat
-export const noticeSchema = z.object({
-  id: z.string(),
-  description: z.string(),
-  status: z.enum(taskStatuses),
-});
-
 // Optional as a whole, since older user messages carry no metadata and the AI SDK validates it anyway.
 export const metadataSchema = z
   .object({
@@ -151,19 +142,10 @@ export const metadataSchema = z
     outputTokens: tokens.optional(),
     // the prompt and output of the reply's last step, which the next request starts from
     contextTokens: tokens.optional(),
-    // the steps of the reply's last request, which replies continued after a summary share, see turnSteps
-    steps: z.number().int().nonnegative().optional(),
     finishReason: z.enum(finishReasons).optional(),
     stoppedBy: z.enum(stopCauses).optional(),
     // a summary of the messages before it, which requests send in their place
     checkpoint: z.literal(true).optional(),
-    // the message reports the end of a task
-    notice: noticeSchema.optional(),
-    // the messages steered into the reply that report the end of a task, by their ids,
-    // since the reply keeps only their parts
-    notices: z.record(z.string(), noticeSchema).optional(),
-    // the skills loaded before a checkpoint, whose instructions requests send with it
-    skills: z.array(z.string()).optional(),
   })
   .optional();
 
@@ -173,8 +155,6 @@ export const threadSchema = z.object({
   createdAt: timestamp,
   updatedAt: timestamp,
   settings: chatSettingsSchema,
-  // the chat of a subagent, which is hidden and belongs to the chat that started it
-  parentId: z.uuid().optional(),
 });
 
 /** Exported chats, whose messages are AI SDK UI messages with attachments embedded as data URLs. */

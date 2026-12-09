@@ -1,21 +1,18 @@
-import { Chat, useChat } from "@ai-sdk/react";
-import { type ChatStatus, isFileUIPart, type ToolSet } from "ai";
-import { useSyncExternalStore } from "react";
+import { Chat } from "@ai-sdk/react";
+import { type ChatStatus, lastAssistantMessageIsCompleteWithApprovalResponses } from "ai";
 
 import { toast } from "@/components/ui/toast";
 import { t } from "@/i18n";
 import {
-  type AgentContext,
-  awaitedInput,
   awaitsAnswers,
+  type ChatContext,
   type ChatMessage,
   checkpointMessage,
-  compactionAfter,
   createTransport,
   deriveTitle,
-  isResolvedByUser,
+  needsCompaction,
+  resumesAfterSummary,
   settleToolCalls,
-  type Steer,
   summarize,
 } from "@/lib/chat";
 import type { Session } from "@/lib/connection";
@@ -26,7 +23,6 @@ import { chatSettingsSchema, metadataSchema } from "@/lib/schemas";
 import { type ChatSettings, currentChatSettings, type ResolvedSettings } from "@/lib/settings";
 import { createStore, type Store } from "@/lib/store";
 import { type LoadedThread, threadSaver, watchDeletedThreads } from "@/lib/threads";
-import { subagentPreamble } from "@/lib/tools/agents";
 import { errorMessage } from "@/lib/utils";
 
 /** A chat that is shown or still busy, so replies keep running while other chats are shown. */
@@ -37,29 +33,17 @@ export interface OpenChat {
   readonly settings: Store<ChatSettings>;
   // the running summary of the conversation, which stopping the chat aborts
   readonly compaction: Store<AbortController | undefined>;
-  // steers messages into the running reply, undefined if there is none
-  readonly steering: Store<Steer | undefined>;
-  // the queued messages that are steered into the running reply, until it receives them
-  readonly steered: Store<ReadonlySet<string>>;
   // whether the queue waits for the next message, since the last reply was stopped or failed
   readonly paused: Store<boolean>;
+  // the queued message to send once the running step ends, see sendQueuedNow
+  readonly interrupt: Store<string | undefined>;
   // the number of views that show the chat
   readonly views: Store<number>;
-  // the number of tasks that need the chat to stay open, see holdChat
-  readonly holds: Store<number>;
-  // counts the ends of replies and summaries, see whenIdle
-  readonly settled: Store<number>;
-  // the open chats of its subagents, which stay open as long as it, see settle
-  readonly children: Set<OpenChat>;
   // undefined for temporary chats
   readonly save: ReturnType<typeof threadSaver> | undefined;
-  // the chat that started the subagent of this chat, which stays open as long as that chat
-  readonly parentId: string | undefined;
-  readonly agents: () => AgentContext;
 }
 
-// the open chats by id, replaced on every change
-const openChats = createStore<ReadonlyMap<string, OpenChat>>(new Map());
+const openChats = new Map<string, OpenChat>();
 
 // Streamed text arrives in many small chunks, so views of a chat re-render at most this often while it streams.
 export const renderInterval = 50;
@@ -85,7 +69,7 @@ function reportFailure(
   });
 }
 
-export function isReplying(status: ChatStatus): boolean {
+function isReplying(status: ChatStatus): boolean {
   return status === "submitted" || status === "streaming";
 }
 
@@ -98,39 +82,17 @@ interface Activity {
 }
 
 /** Whether the chat replies, summarizes, or has queued messages that are sent once it is done, unless they are paused. */
-function isBusy({ status, summarizing, queued, paused }: Activity): boolean {
+export function isBusy({ status, summarizing, queued, paused }: Activity): boolean {
   return isReplying(status) || summarizing || (queued > 0 && !paused);
 }
 
-function chatActivity(open: OpenChat): Activity {
-  return {
+/** Whether the chat is busy or holds queued messages, which exist only in memory, so they count also while paused. */
+function isNeeded(open: OpenChat): boolean {
+  return isBusy({
     status: open.chat.status,
     summarizing: open.compaction.get() !== undefined,
     queued: open.chat.experimental_queuedMessages.length,
-    paused: open.paused.get(),
-  };
-}
-
-function isChatBusy(open: OpenChat): boolean {
-  return isBusy(chatActivity(open));
-}
-
-/** Whether the chat is busy or holds queued messages, which exist only in memory, so they count also while paused. */
-function isChatNeeded(open: OpenChat): boolean {
-  return isBusy({ ...chatActivity(open), paused: false });
-}
-
-/** Whether the chat is busy, see isBusy, re-rendering whenever that changes. */
-export function useChatBusy(open: OpenChat): boolean {
-  const { status, experimental_queuedMessages: queued } = useChat({
-    chat: open.chat,
-    throttle: renderInterval,
-  });
-  return isBusy({
-    status,
-    summarizing: open.compaction.useValue() !== undefined,
-    queued: queued.length,
-    paused: open.paused.useValue(),
+    paused: false,
   });
 }
 
@@ -138,285 +100,148 @@ function currentSettings(open: OpenChat): ResolvedSettings {
   return currentChatSettings(open.settings.get(), open.session.models);
 }
 
+function chatContext(open: OpenChat): ChatContext {
+  return {
+    connection: open.session.connection,
+    settings: currentSettings(open),
+    threadId: open.chat.id,
+    onServerError: reportServerError,
+    // unless the message was removed from the queue meanwhile
+    interrupted: () => {
+      const id = open.interrupt.get();
+      return open.chat.experimental_queuedMessages.some((message) => message.id === id);
+    },
+  };
+}
+
 /** Saves the messages with the chat's settings, unless the chat is temporary. */
 export function persistChat(open: OpenChat, messages: ChatMessage[]) {
   void open.save?.(chatSettingsSchema.parse(currentSettings(open)), messages);
 }
 
-export function getOpenChat(id: string): OpenChat | undefined {
-  return openChats.get().get(id);
-}
+function closeIfUnused(open: OpenChat) {
+  const { id } = open.chat;
 
-/** The open chat of the id, re-rendering once it opens or closes. */
-export function useOpenChat(id: string): OpenChat | undefined {
-  return useSyncExternalStore(openChats.subscribe, () => getOpenChat(id));
-}
-
-/** Lists the chat as open, also among the subagents of its chat. */
-function register(open: OpenChat) {
-  openChats.set(new Map(openChats.get()).set(open.chat.id, open));
-
-  if (open.parentId !== undefined) {
-    getOpenChat(open.parentId)?.children.add(open);
+  if (open.views.get() === 0 && !isNeeded(open) && openChats.get(id) === open) {
+    openChats.delete(id);
   }
-}
-
-function close(open: OpenChat) {
-  const next = new Map(openChats.get());
-  next.delete(open.chat.id);
-  openChats.set(next);
-
-  if (open.parentId !== undefined) {
-    getOpenChat(open.parentId)?.children.delete(open);
-  }
-}
-
-function isIdle(open: OpenChat): boolean {
-  return !isChatBusy(open) && awaitedInput(open.chat.lastMessage) === undefined;
-}
-
-/** Resolves once a reply or summary that ends after the call leaves the chat neither busy nor waiting for the user, or once the signal aborts. */
-export function whenIdle(open: OpenChat, signal: AbortSignal): Promise<void> {
-  const start = open.settled.get();
-  return open.settled.when((count) => count > start && isIdle(open), signal);
-}
-
-/**
- * Called once a reply or summary ends, which notifies whenIdle and closes the chat if nothing needs it.
- * A chat stays open while it is shown, held or needed, see isChatNeeded, and while its subagents are needed,
- * which stay open with it, since temporary ones cannot be loaded again.
- */
-function settle(open: OpenChat) {
-  open.settled.set(open.settled.get() + 1);
-  const parent = open.parentId === undefined ? undefined : getOpenChat(open.parentId);
-
-  if (parent !== undefined) {
-    settle(parent);
-    return;
-  }
-
-  const children = [...open.children];
-
-  if (
-    open.views.get() === 0 &&
-    open.holds.get() === 0 &&
-    !isChatNeeded(open) &&
-    !children.some(isChatNeeded) &&
-    getOpenChat(open.chat.id) === open
-  ) {
-    close(open);
-    children.forEach(settle);
-  }
-}
-
-/** Counts while the returned function is not called yet, closing the chat once nothing needs it. */
-function retain(open: OpenChat, count: Store<number>): () => void {
-  count.set(count.get() + 1);
-  return () => {
-    count.set(count.get() - 1);
-    settle(open);
-  };
 }
 
 /** Keeps the chat open while it is shown, returning the function that ends showing it. */
 export function showChat(open: OpenChat): () => void {
-  if (getOpenChat(open.chat.id) !== open) {
-    register(open);
-  }
-
-  return retain(open, open.views);
+  open.views.set(open.views.get() + 1);
+  openChats.set(open.chat.id, open);
+  return () => {
+    open.views.set(open.views.get() - 1);
+    closeIfUnused(open);
+  };
 }
 
-/** Keeps the chat open for a task, such as one that reports its end to the chat, until the returned function is called. */
-export function holdChat(open: OpenChat): () => void {
-  return retain(open, open.holds);
-}
-
-/**
- * Ends the questions that the last reply waits for, also beside approvals, so that the next request is valid,
- * see settleToolCalls. A message usually follows, whose reply settles the chat.
- */
-function endQuestions(open: OpenChat, reason: string) {
-  const last = open.chat.lastMessage;
-
-  if (last === undefined || !awaitsAnswers(last) || isReplying(open.chat.status)) {
-    return;
-  }
-
-  const next = open.chat.messages.with(-1, settleToolCalls(last, reason));
-  open.chat.messages = next;
-  persistChat(open, next);
-}
-
-/**
- * Stops the reply and the summary of the chat, which pauses the queue, and ends the questions that wait for answers.
- * It settles the chat also if no reply ran, such as when it waited for answers.
- */
+/** Stops the reply and the summary of the chat, which pauses the queue. */
 export async function stopChat(open: OpenChat): Promise<void> {
   open.compaction.get()?.abort();
   await open.chat.stop();
   open.paused.set(true);
-  endQuestions(open, "The user stopped the chat instead of answering");
-  settle(open);
+  closeIfUnused(open);
 }
 
-// deleting a chat stops its reply and its subagents, also when another tab deleted it
+// deleting a chat stops its reply, also when another tab deleted it
 watchDeletedThreads((ids) => {
-  const deleted = new Set(ids);
+  for (const id of ids) {
+    const open = openChats.get(id);
+    openChats.delete(id);
 
-  for (const open of openChats.get().values()) {
-    if (deleted.has(open.chat.id) || (open.parentId !== undefined && deleted.has(open.parentId))) {
-      close(open);
+    if (open !== undefined) {
       void stopChat(open);
     }
   }
 });
 
-/**
- * Summarizes the conversation into a checkpoint, resolving whether the last reply continues,
- * which resume asks for and which keeps the chat open for it. The signal aborts it like stopping the chat.
- * Messages sent meanwhile are queued, since it runs as a request or before the queue sends the next one.
- */
-async function compactChat(
-  open: OpenChat,
-  resume: boolean,
-  signal?: AbortSignal,
-): Promise<boolean> {
+/** Summarizes the conversation into a checkpoint, while messages sent meanwhile wait, see sendChatMessage. */
+export async function compactChat(open: OpenChat): Promise<void> {
   const controller = new AbortController();
-  const aborted =
-    signal === undefined ? controller.signal : AbortSignal.any([controller.signal, signal]);
   open.compaction.set(controller);
-  const summarized = open.chat.messages;
-  let continues = false;
 
   try {
-    const summary = await summarize(
-      open.session.connection,
-      currentSettings(open),
-      open.chat.id,
-      summarized,
-      reportServerError,
-      aborted,
-      open.agents(),
-    );
-    // messages that were sent meanwhile follow the checkpoint
-    const next = open.chat.messages.toSpliced(
-      summarized.length,
-      0,
-      checkpointMessage(summary, summarized),
-    );
+    const summary = await summarize(chatContext(open), open.chat.messages, controller.signal);
+    const next = [...open.chat.messages, checkpointMessage(summary)];
     open.chat.messages = next;
     persistChat(open, next);
-    continues = resume;
-    return continues;
   } catch (error) {
-    if (!aborted.aborted) {
+    if (!controller.signal.aborted) {
       reportFailure(open, "compactionFailed", error);
     }
-
-    return false;
   } finally {
-    // a reply that was sent meanwhile may have started the next summary
-    if (open.compaction.get() === controller) {
-      open.compaction.set(undefined);
-    }
-
-    if (!continues) {
-      settle(open);
-    }
+    open.compaction.set(undefined);
+    closeIfUnused(open);
   }
 }
 
+/** Sends a message once the running summary ended, which the chat queues while a reply runs. */
+export async function sendChatMessage(open: OpenChat, message: ChatMessage) {
+  await open.compaction.when((controller) => controller === undefined);
+  await open.chat.sendMessage(message);
+}
+
 /**
- * Delivers a message to the chat, which steers it into the running reply,
- * or else sends it once the reply, its approvals and the summary after it are done.
- * A message of the user ends the questions that the chat waits for, while the end of a task waits for the answers.
+ * Sends a queued message once the running summary ended, and during a reply once its current step ended,
+ * so that its work is kept. A reply that waits for the user's answers stops right away instead.
  */
-export async function deliverMessage(
-  open: OpenChat,
-  message: ChatMessage,
-  { interrupt = false }: { interrupt?: boolean } = {},
-) {
-  if (message.metadata?.notice === undefined) {
-    endQuestions(open, "The user sent a message instead of answering");
-  }
+export async function sendQueuedNow(open: OpenChat, messageId: string) {
+  await open.compaction.when((controller) => controller === undefined);
 
-  // the steered parts of a reply only hold text
-  const steer = message.parts.some(isFileUIPart) ? undefined : open.steering.get();
+  const { chat } = open;
+  const queued = chat.experimental_queuedMessages;
+  const message = queued.find((entry) => entry.id === messageId);
 
-  if (steer === undefined) {
-    await open.chat.sendMessage(message);
+  if (message === undefined || !isReplying(chat.status) || awaitsAnswers(chat.messages.at(-1))) {
+    await chat.experimental_sendQueuedMessageNow(messageId);
     return;
   }
 
-  // Queued while the reply has not received it, since the reply runs,
-  // so that it is shown and sent after the reply if that ends first, or kept if the reply is stopped.
-  open.steered.set(open.steered.get().union(new Set([message.id])));
-  void open.chat.sendMessage(message);
-  const delivered = await steer(message, interrupt);
-  open.steered.set(open.steered.get().difference(new Set([message.id])));
-
-  if (delivered) {
-    open.chat.experimental_removeQueuedMessage(message.id);
+  // Queues the message again in front of the others, which the chat sends once the reply ended,
+  // and ends the reply after its current step, see ChatContext.interrupted.
+  for (const entry of queued) {
+    chat.experimental_removeQueuedMessage(entry.id);
   }
+
+  for (const entry of [message, ...queued.filter((other) => other !== message)]) {
+    void chat.sendMessage(entry);
+  }
+
+  open.interrupt.set(messageId);
 }
 
-/** Sends a queued message right away, which stops the reply, but waits for a running summary to end. */
-export async function sendQueuedNow(open: OpenChat, messageId: string) {
-  await open.compaction.when((controller) => controller === undefined);
-  endQuestions(open, "The user sent a message instead of answering");
-  await open.chat.experimental_sendQueuedMessageNow(messageId);
-}
-
-/**
- * The open chat of the id, or a new one of the loaded chat, whose model can start subagents with the given tools.
- * The chat of a subagent never starts others.
- */
+/** The open chat of the id, or a new one of the loaded chat. */
 export function openChat(
   id: string,
   temporary: boolean,
   loaded: LoadedThread,
   session: Session,
-  agentTools?: (parent: OpenChat) => ToolSet,
 ): OpenChat {
-  const existing = getOpenChat(id);
+  const existing = openChats.get(id);
 
   if (existing !== undefined) {
     return existing;
   }
 
-  const { parentId } = loaded;
   const open: OpenChat = Object.freeze({
     session,
-    parentId,
-    agents: () =>
-      parentId === undefined
-        ? { tools: agentTools?.(open) ?? {} }
-        : { tools: {}, preamble: subagentPreamble },
     settings: createStore(loaded.settings),
     compaction: createStore<AbortController | undefined>(undefined),
-    steering: createStore<Steer | undefined>(undefined),
-    steered: createStore<ReadonlySet<string>>(new Set()),
     paused: createStore(false),
+    interrupt: createStore<string | undefined>(undefined),
     views: createStore(0),
-    holds: createStore(0),
-    settled: createStore(0),
-    children: new Set<OpenChat>(),
     save: temporary
       ? undefined
       : threadSaver(id, loaded, (forkId) => {
           toast.add({
             title: t(($) => $.chat.changedElsewhere),
-            description: t(($) =>
-              forkId === undefined ? $.chat.agentChangedElsewhereHint : $.chat.changedElsewhereHint,
-            ),
+            description: t(($) => $.chat.changedElsewhereHint),
           });
 
-          // a subagent is not forked, since it belongs to its chat, so it stops instead
-          if (forkId === undefined) {
-            void stopChat(open);
-          } else if (open.views.get() > 0) {
-            // a chat in the background continues in the fork without leaving the shown one
+          // a chat in the background continues in the fork without leaving the shown one
+          if (open.views.get() > 0) {
             openThread(forkId);
           }
         }),
@@ -424,38 +249,39 @@ export function openChat(
       id,
       messages: loaded.messages,
       messageMetadataSchema: metadataSchema,
-      transport: createTransport(session.connection, id, {
-        settings: () => currentSettings(open),
-        agents: () => open.agents(),
-        onServerError: reportServerError,
-        onRequest: () => open.paused.set(false),
-        onSteer: (steer) => open.steering.set(steer),
-        onSummarize: (signal) => compactChat(open, false, signal),
-      }),
+      transport: createTransport(
+        () => chatContext(open),
+        () => open.paused.set(false),
+      ),
       // messages sent during a reply wait until it is done
       experimental_queue: true,
-      // Resumes the agent once the user approved, denied or answered every pending tool call,
-      // and summarizes a reply that filled the context, continuing it if the limit stopped it.
-      // Queued messages wait for this decision, so they follow the summary and the continued reply.
+      // Resumes the agent once every pending tool call has been approved or denied,
+      // and summarizes a reply that filled the context, which then continues if the full context stopped it.
+      // Queued messages wait for this, so they follow the summary.
       sendAutomaticallyWhen: async ({ messages }) => {
-        if (isResolvedByUser(messages)) {
+        if (lastAssistantMessageIsCompleteWithApprovalResponses({ messages })) {
           return true;
         }
 
-        // a failed or aborted summary resolves false, so nothing is sent again automatically
-        const pending = compactionAfter(messages, currentSettings(open));
-        return pending !== undefined && compactChat(open, pending.resume);
+        if (!needsCompaction(messages, currentSettings(open))) {
+          return false;
+        }
+
+        await compactChat(open);
+        // a reply that the full context stopped continues from the summary, unless queued messages follow
+        return (
+          open.chat.experimental_queuedMessages.length === 0 &&
+          resumesAfterSummary(open.chat.messages, currentSettings(open))
+        );
       },
       // also called after errors and aborts, so partial responses are kept
-      onFinish: ({ messages, isAbort, isError, finishReason }) => {
-        open.steering.set(undefined);
+      onFinish: ({ messages, isAbort, isError }) => {
         // the queue waits for the next message, like the SDK's
-        const ended = isAbort || isError || finishReason === "interrupted";
-        open.paused.set(ended);
-        // only a reply that ended early leaves unfinished tool calls, while others may wait for answers
+        open.paused.set(isAbort || isError);
+        open.interrupt.set(undefined);
+        // only the reply that just ended can hold unfinished tool calls
         const last = messages.at(-1);
-        const next =
-          ended && last !== undefined ? messages.with(-1, settleToolCalls(last)) : messages;
+        const next = last === undefined ? messages : messages.with(-1, settleToolCalls(last));
 
         if (next.at(-1) !== last) {
           open.chat.messages = next;
@@ -464,19 +290,18 @@ export function openChat(
         persistChat(open, next);
 
         // the chat stays open for the summary that follows, see sendAutomaticallyWhen
-        if (ended || compactionAfter(next, currentSettings(open)) === undefined) {
-          settle(open);
+        if (isAbort || isError || !needsCompaction(next, currentSettings(open))) {
+          closeIfUnused(open);
         }
       },
-      // a shown chat shows its error, which a chat in the background loses once it is dropped,
-      // while a subagent reports it to its chat
+      // a shown chat shows its error, which a chat in the background loses once it is dropped
       onError: (error) => {
-        if (open.views.get() === 0 && parentId === undefined) {
+        if (open.views.get() === 0) {
           reportFailure(open, "backgroundFailed", error);
         }
       },
     }),
   });
-  register(open);
+  openChats.set(id, open);
   return open;
 }

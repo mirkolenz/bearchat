@@ -1,14 +1,13 @@
 import type { ToolSet } from "ai";
 
-import type { AgentContext } from "@/lib/chat";
 import { type ServerErrorHandler, serverTools } from "@/lib/mcp";
-import type { Settings } from "@/lib/settings";
-import { enabledSkillCatalog } from "@/lib/skills";
+import type { ResolvedSettings, Settings } from "@/lib/settings";
+import { skillInstructions } from "@/lib/skills";
+import { createAgentTools, type RunAgent } from "@/lib/tools/agents";
 import { askTools } from "@/lib/tools/ask";
 import { createChatTools } from "@/lib/tools/chats";
 import { fileTools } from "@/lib/tools/files";
 import { createPythonTools, preloadPython } from "@/lib/tools/python";
-import { createSkillTools } from "@/lib/tools/skills";
 import { todoTools } from "@/lib/tools/todo";
 
 /** Starts loading the large tools that new chats offer, so that their first use does not wait for them. */
@@ -19,20 +18,18 @@ export function preloadTools(settings: Settings) {
 }
 
 /**
- * Collects the enabled tools, the names of those that run without approval, and the servers' instructions.
- * The skills loaded since the last checkpoint are not loaded again.
- * The agent tools are those of the chat, see AgentContext.
+ * Collects the enabled tools, the names of those that run without approval,
+ * and the instructions of the skills and servers. Agents start with runAgent, see createAgentTools.
  */
 export async function createTools(
-  settings: Settings,
+  settings: ResolvedSettings,
   threadId: string,
   onServerError: ServerErrorHandler,
-  loadedSkills: readonly string[],
-  agents: AgentContext,
+  runAgent: RunAgent | undefined,
 ) {
-  const [servers, catalog] = await Promise.all([
+  const [servers, skills] = await Promise.all([
     serverTools(settings, onServerError),
-    enabledSkillCatalog(settings),
+    skillInstructions(settings),
   ]);
   // Built-in tools only read or touch the app's own browser storage, so they always run.
   const builtIn: ToolSet = {
@@ -41,8 +38,7 @@ export async function createTools(
     ...(settings.fileTools ? fileTools : {}),
     ...(settings.chatTools ? createChatTools(threadId) : {}),
     ...(settings.pythonTool ? createPythonTools(settings.fileTools, threadId) : {}),
-    ...(catalog ? createSkillTools(catalog.skills, loadedSkills) : {}),
-    ...(settings.agentTools ? agents.tools : {}),
+    ...(settings.agentTools ? createAgentTools(runAgent, settings.reasoningLevels) : {}),
   };
 
   return {
@@ -55,6 +51,6 @@ export async function createTools(
       ...Object.keys(builtIn),
       ...servers.tools.filter((tool) => tool.approved).map((tool) => tool.name),
     ]),
-    instructions: servers.instructions,
+    instructions: [skills, ...servers.instructions],
   };
 }

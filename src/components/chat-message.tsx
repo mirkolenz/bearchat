@@ -12,14 +12,11 @@ import {
   FileTextIcon,
   FoldVerticalIcon,
   GitForkIcon,
-  HandIcon,
   ListTodoIcon,
   MessageCircleQuestionIcon,
   PencilIcon,
   RefreshCwIcon,
-  SquareIcon,
   Trash2Icon,
-  TriangleAlertIcon,
   Volume2Icon,
   WrenchIcon,
   XIcon,
@@ -33,10 +30,8 @@ import {
   useState,
 } from "react";
 
-import { type AgentStatus, agentCall, shownAgent, useAgentState } from "@/components/agents";
 import { Hint } from "@/components/hint";
 import { Markdown } from "@/components/markdown";
-import { type OpenChat, useOpenChat } from "@/components/open-chats";
 import { QuestionsForm } from "@/components/questions";
 import {
   Attachment,
@@ -68,23 +63,15 @@ import {
 } from "@/components/ui/trace";
 import { compactNumber, decimalNumber, secondsDuration, t } from "@/i18n";
 import { useBlobURL } from "@/lib/blobs";
-import {
-  type ChatMessage,
-  isCheckpoint,
-  maxSteps,
-  messageText,
-  steeredText,
-  stopReason,
-} from "@/lib/chat";
+import { type ChatMessage, isCheckpoint, maxSteps, messageText, stopReason } from "@/lib/chat";
 import { speak } from "@/lib/speech";
-import { type Notice, type TaskOutput, taskOutputSchema } from "@/lib/tasks";
-import { agentToolName } from "@/lib/tools/agents";
+import { agentFinished, agentInputSchema, agentReply, agentToolName } from "@/lib/tools/agents";
 import {
-  type Answers,
   answersSchema,
   askToolName,
   questionsSchema,
   type Question,
+  useAnswer,
 } from "@/lib/tools/ask";
 import { toolCall, type ToolPart } from "@/lib/tools/calls";
 import { type ContentResult, contentResultSchema } from "@/lib/tools/content";
@@ -105,7 +92,6 @@ interface ChatMessageViewProps {
   onFork: (messageId: string) => void;
   onDelete: (messageId: string) => void;
   onApprove: (approvalId: string, approved: boolean) => void;
-  onAnswer: (toolCallId: string, answers: Answers) => void;
 }
 
 // Memoized, so that only the streaming message re-renders while a reply streams.
@@ -121,19 +107,12 @@ export const ChatMessageView = memo(function ChatMessageView({
   onFork,
   onDelete,
   onApprove,
-  onAnswer,
 }: ChatMessageViewProps) {
   const [editing, setEditing] = useState(false);
   const isUser = message.role === "user";
   const files = message.parts.filter(isFileUIPart);
   const text = messageText(message);
   const stopped = isUser || streaming ? undefined : stopReason(message, contextLength);
-
-  const notice = message.metadata?.notice;
-
-  if (notice !== undefined) {
-    return <NoticeLine notice={notice} />;
-  }
 
   if (isCheckpoint(message)) {
     return <Checkpoint summary={text} busy={busy} onDelete={() => onDelete(message.id)} />;
@@ -157,45 +136,7 @@ export const ChatMessageView = memo(function ChatMessageView({
     <Message align={isUser ? "end" : "start"}>
       <MessageContent>
         {files.length > 0 && <Attachments files={files} />}
-        {message.parts.map((part, index) => {
-          const key = `${message.id}-${index}`;
-
-          if (isToolUIPart(part)) {
-            return (
-              <ToolPartView
-                key={key}
-                part={part}
-                streaming={streaming}
-                onApprove={onApprove}
-                onAnswer={onAnswer}
-              />
-            );
-          }
-
-          switch (part.type) {
-            case "text":
-              return isUser ? (
-                <UserBubble key={key} text={part.text} />
-              ) : (
-                <Markdown key={key} streaming={streaming && part.state === "streaming"}>
-                  {part.text}
-                </Markdown>
-              );
-            case "reasoning":
-              return <Reasoning key={key} part={part} streaming={streaming} />;
-            // a message that the user sent during the reply, which it received at this point
-            case "steering-message": {
-              const steeredNotice = message.metadata?.notices?.[part.id];
-              return steeredNotice === undefined ? (
-                <UserBubble key={key} text={steeredText(part)} align="end" />
-              ) : (
-                <NoticeLine key={key} notice={steeredNotice} />
-              );
-            }
-            default:
-              return null;
-          }
-        })}
+        <MessageParts message={message} streaming={streaming} onApprove={onApprove} />
         {stopped && (
           <TraceLine status="error">
             <TraceIcon>
@@ -267,12 +208,38 @@ export const ChatMessageView = memo(function ChatMessageView({
   );
 });
 
-function UserBubble({ text, align }: { text: string; align?: "start" | "end" }) {
-  return (
-    <Bubble variant="secondary" align={align}>
-      <BubbleContent className="whitespace-pre-wrap">{text}</BubbleContent>
-    </Bubble>
-  );
+interface MessagePartsProps {
+  message: ChatMessage;
+  streaming: boolean;
+  onApprove: (approvalId: string, approved: boolean) => void;
+}
+
+/** The text, reasoning and tool calls of a message, also of the replies of agents within it. */
+function MessageParts({ message, streaming, onApprove }: MessagePartsProps) {
+  return message.parts.map((part, index) => {
+    const key = `${message.id}-${index}`;
+
+    if (isToolUIPart(part)) {
+      return <ToolPartView key={key} part={part} streaming={streaming} onApprove={onApprove} />;
+    }
+
+    switch (part.type) {
+      case "text":
+        return message.role === "user" ? (
+          <Bubble key={key} variant="secondary">
+            <BubbleContent className="whitespace-pre-wrap">{part.text}</BubbleContent>
+          </Bubble>
+        ) : (
+          <Markdown key={key} streaming={streaming && part.state === "streaming"}>
+            {part.text}
+          </Markdown>
+        );
+      case "reasoning":
+        return <Reasoning key={key} part={part} streaming={streaming} />;
+      default:
+        return null;
+    }
+  });
 }
 
 export function Action({ label, ...props }: ComponentProps<typeof Button> & { label: string }) {
@@ -366,10 +333,7 @@ function ToolValue({ label, value, className }: ToolValueProps) {
     : [
         {
           type: "text",
-          // the output of a task, such as the report of a stopped agent, without the status that the header shows
-          text:
-            taskOutputSchema.safeParse(value).data?.output ??
-            (typeof value === "string" ? value : JSON.stringify(value, null, 2)),
+          text: typeof value === "string" ? value : JSON.stringify(value, null, 2),
         },
       ];
   return (
@@ -401,89 +365,111 @@ function ToolValue({ label, value, className }: ToolValueProps) {
 
 interface ToolPartViewProps {
   part: ToolPart;
+  // whether the message streams, which an agent's reply only does while its call runs
   streaming: boolean;
   onApprove: (id: string, approved: boolean) => void;
-  onAnswer: (toolCallId: string, answers: Answers) => void;
 }
 
 /** A tool call, shown by what its tool does once its input is complete, and otherwise like any tool. */
-function ToolPartView({ part, streaming, onApprove, onAnswer }: ToolPartViewProps) {
+function ToolPartView({ part, streaming, onApprove }: ToolPartViewProps) {
+  return (
+    specialToolView(part, streaming, onApprove) ?? <ToolCall part={part} onApprove={onApprove} />
+  );
+}
+
+/** The view of a tool with an own presentation, undefined for other tools and malformed inputs. */
+function specialToolView(
+  part: ToolPart,
+  streaming: boolean,
+  onApprove: ToolPartViewProps["onApprove"],
+): ReactNode {
   switch (getToolName(part)) {
     case agentToolName: {
-      const agent = agentCall(part);
-
-      // a call that failed before the agent started shows its error like other tools
-      if (agent?.output === undefined) {
-        return <ToolCall part={part} title={agent?.description} onApprove={onApprove} />;
-      }
-
-      return <AgentCall description={agent.description} output={agent.output} />;
+      const description = toolCall(part, agentToolName, agentInputSchema)?.input.description;
+      return (
+        description !== undefined && (
+          <AgentCall part={part} title={description} streaming={streaming} onApprove={onApprove} />
+        )
+      );
     }
     case todoToolName: {
       const todos = todoCall(part);
-      return todos === undefined ? (
-        <ToolCall part={part} onApprove={onApprove} />
-      ) : (
-        <TodoCall todos={todos} />
-      );
+      return todos && <TodoCall todos={todos} />;
     }
     case askToolName: {
       const questions = toolCall(part, askToolName, questionsSchema)?.input.questions;
-      return questions === undefined ? (
-        <ToolCall part={part} onApprove={onApprove} />
-      ) : (
-        <AskCall part={part} questions={questions} streaming={streaming} onAnswer={onAnswer} />
-      );
+      return questions && <AskCall part={part} questions={questions} />;
     }
-    default:
-      return <ToolCall part={part} onApprove={onApprove} />;
   }
 }
 
 interface ToolCallProps {
   part: ToolPart;
-  // the name of the call, the tool's name by default
-  title?: string;
   onApprove: (id: string, approved: boolean) => void;
 }
 
-function ToolCall({ part, title = getToolName(part), onApprove }: ToolCallProps) {
+function ToolCall({ part, onApprove }: ToolCallProps) {
   const failed = part.state === "output-error" || part.state === "output-denied";
   const running = part.state === "input-streaming" || part.state === "input-available";
 
   return (
+    <TraceSection
+      icon={<WrenchIcon />}
+      title={getToolName(part)}
+      description={t(($) => $.tool.states[part.state])}
+      status={failed ? "error" : running ? "running" : undefined}
+      contentClassName="flex flex-col gap-3"
+      footer={
+        part.state === "approval-requested" && (
+          <div className="flex gap-2">
+            <Button size="sm" onClick={() => onApprove(part.approval.id, true)}>
+              {t(($) => $.tool.approve)}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => onApprove(part.approval.id, false)}>
+              {t(($) => $.tool.deny)}
+            </Button>
+          </div>
+        )
+      }
+    >
+      <ToolValue label={t(($) => $.tool.input)} value={part.input} />
+      {part.state === "output-available" && (
+        <ToolValue label={t(($) => $.tool.output)} value={part.output} />
+      )}
+      <ToolError part={part} />
+    </TraceSection>
+  );
+}
+
+/** The error of a failed tool call, nothing for other calls. */
+function ToolError({ part }: { part: ToolPart }) {
+  return (
+    part.state === "output-error" && (
+      <ToolValue
+        label={t(($) => $.tool.error)}
+        value={part.errorText}
+        className="text-destructive"
+      />
+    )
+  );
+}
+
+interface TraceSectionProps extends TraceHeaderProps {
+  contentClassName?: string;
+  // below the collapsible, such as actions that stay visible
+  footer?: ReactNode;
+  children: ReactNode;
+}
+
+/** A collapsible step of a reply, whose header shows its state and whose content opens on click. */
+function TraceSection({ contentClassName, footer, children, ...header }: TraceSectionProps) {
+  return (
     <Trace>
       <TraceCollapsible>
-        <TraceHeader
-          icon={<WrenchIcon />}
-          title={title}
-          description={t(($) => $.tool.states[part.state])}
-          status={failed ? "error" : running ? "running" : undefined}
-        />
-        <TraceCollapsibleContent className="flex flex-col gap-3">
-          <ToolValue label={t(($) => $.tool.input)} value={part.input} />
-          {part.state === "output-available" && (
-            <ToolValue label={t(($) => $.tool.output)} value={part.output} />
-          )}
-          {part.state === "output-error" && (
-            <ToolValue
-              label={t(($) => $.tool.error)}
-              value={part.errorText}
-              className="text-destructive"
-            />
-          )}
-        </TraceCollapsibleContent>
+        <TraceHeader {...header} />
+        <TraceCollapsibleContent className={contentClassName}>{children}</TraceCollapsibleContent>
       </TraceCollapsible>
-      {part.state === "approval-requested" && (
-        <div className="flex gap-2">
-          <Button size="sm" onClick={() => onApprove(part.approval.id, true)}>
-            {t(($) => $.tool.approve)}
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => onApprove(part.approval.id, false)}>
-            {t(($) => $.tool.deny)}
-          </Button>
-        </div>
-      )}
+      {footer}
     </Trace>
   );
 }
@@ -497,161 +483,98 @@ interface TraceHeaderProps {
 
 // Running steps stand out like in AI Elements: in the foreground color,
 // with a narrow and fast shimmer that sweeps to the background color.
-function TraceSummary({ icon, title, description, status }: TraceHeaderProps) {
-  return (
-    <TraceLine status={status} className="data-[status=running]:text-foreground">
-      <TraceIcon>{icon}</TraceIcon>
-      <TraceTitle className="shimmer-color-background shimmer-spread-6 shimmer-duration-1000">
-        {title}
-      </TraceTitle>
-      {description && <TraceDescription>{description}</TraceDescription>}
-    </TraceLine>
-  );
-}
-
-function TraceHeader(props: TraceHeaderProps) {
+function TraceHeader({ icon, title, description, status }: TraceHeaderProps) {
   return (
     <TraceCollapsibleTrigger>
-      <TraceSummary {...props} />
+      <TraceLine status={status} className="data-[status=running]:text-foreground">
+        <TraceIcon>{icon}</TraceIcon>
+        <TraceTitle className="shimmer-color-background shimmer-spread-6 shimmer-duration-1000">
+          {title}
+        </TraceTitle>
+        {description && <TraceDescription>{description}</TraceDescription>}
+      </TraceLine>
     </TraceCollapsibleTrigger>
   );
 }
 
-/** The whole seconds since the start, or since mounting, counted while running. */
-function useElapsedSeconds(running: boolean, start?: number): number {
-  const [mounted] = useState(now);
-  const from = start ?? mounted;
-  const [seconds, setSeconds] = useState(() => Math.floor(secondsBetween(from, now())));
+/** The whole seconds since mounting, counted while running. */
+function useElapsedSeconds(running: boolean): number {
+  const [start] = useState(now);
+  const [seconds, setSeconds] = useState(0);
 
   useEffect(() => {
     if (!running) {
       return;
     }
 
-    const id = setInterval(() => setSeconds(Math.floor(secondsBetween(from, now()))), 1000);
+    const id = setInterval(() => setSeconds(Math.floor(secondsBetween(start, now()))), 1000);
     return () => clearInterval(id);
-  }, [running, from]);
+  }, [running, start]);
 
   return seconds;
 }
 
-const agentIcons: Record<AgentStatus, ReactNode> = {
-  running: <BotIcon />,
-  approval: <HandIcon />,
-  input: <MessageCircleQuestionIcon />,
-  done: <BotIcon />,
-  failed: <CircleAlertIcon />,
-  stopped: <SquareIcon />,
-  incomplete: <TriangleAlertIcon />,
-};
-
-interface AgentLineProps {
-  id: string;
-  title: string;
-  status?: AgentStatus;
-  detail?: string;
-}
-
-function NoticeLine({ notice }: { notice: Notice }) {
-  return <AgentLine id={notice.id} title={notice.description} status={notice.status} />;
-}
-
-/** A line of a subagent, which opens it in the side panel, and tells its status unless given another detail. */
-function AgentLine({
-  id,
-  title,
-  status,
-  detail = status && t(($) => $.agents.status[status]),
-}: AgentLineProps) {
-  return (
-    <Trace>
-      <button type="button" onClick={() => shownAgent.set(id)}>
-        <TraceSummary
-          icon={status === undefined ? <BotIcon /> : agentIcons[status]}
-          title={title}
-          description={detail}
-          status={status === "failed" ? "error" : status === "running" ? "running" : undefined}
-        />
-      </button>
-    </Trace>
-  );
-}
-
-/**
- * The call of a subagent, which shows its live state while its chat is open, such as while it runs,
- * and otherwise how the call ended, so that it does not load its chat.
- */
-function AgentCall({ description, output }: { description: string; output: TaskOutput }) {
-  const open = useOpenChat(output.id);
-  const ended =
-    output.status === "running" || output.status === "background" ? undefined : output.status;
-  return open === undefined ? (
-    <AgentLine id={output.id} title={description} status={ended} />
-  ) : (
-    <LiveAgentLine open={open} title={description} />
-  );
-}
-
-function LiveAgentLine({ open, title }: { open: OpenChat; title: string }) {
-  const { status, tool, startedAt, finishedAt } = useAgentState(open);
-  const active = status === "running" || status === "approval" || status === "input";
-  const elapsed = useElapsedSeconds(active, startedAt);
-  const seconds = active
-    ? elapsed
-    : startedAt !== undefined && finishedAt !== undefined
-      ? Math.round(secondsBetween(startedAt, finishedAt))
-      : undefined;
-  const activity =
-    tool === undefined ? t(($) => $.agents.status[status]) : t(($) => $.agents.tool, { tool });
-  const detail =
-    seconds === undefined ? activity : `${activity} · ${secondsDuration.format(seconds)}`;
-  return <AgentLine id={open.chat.id} title={title} status={status} detail={detail} />;
-}
-
-interface AskCallProps {
+interface AgentCallProps {
   part: ToolPart;
-  questions: Question[];
+  title: string;
   streaming: boolean;
-  onAnswer: (toolCallId: string, answers: Answers) => void;
+  onApprove: (id: string, approved: boolean) => void;
 }
 
-/** Questions of the model, asked in a form while the reply waits for them, and with their answers once it continues. */
-function AskCall({ part, questions, streaming, onAnswer }: AskCallProps) {
+/** The call of an agent with its reply, which grows while the agent runs. */
+function AgentCall({ part, title, streaming, onApprove }: AgentCallProps) {
+  const reply = agentReply(part);
+  const running =
+    streaming &&
+    (part.state === "input-available" ||
+      (part.state === "output-available" && part.preliminary === true));
+  const stopped = !running && reply !== undefined && !agentFinished(reply);
+
+  return (
+    <TraceSection
+      icon={<BotIcon />}
+      title={title}
+      description={t(($) =>
+        stopped ? $.tool.stopped : $.tool.states[running ? "input-available" : part.state],
+      )}
+      status={part.state === "output-error" ? "error" : running ? "running" : undefined}
+      contentClassName="flex flex-col gap-3 border-l pl-3"
+    >
+      {reply && <MessageParts message={reply} streaming={running} onApprove={onApprove} />}
+      <ToolError part={part} />
+    </TraceSection>
+  );
+}
+
+/** Questions of the model, asked in a form while the call waits for them, and with their answers once it ended. */
+function AskCall({ part, questions }: { part: ToolPart; questions: Question[] }) {
+  const answer = useAnswer(part.toolCallId);
+
   if (part.state === "input-available") {
-    return streaming ? null : (
-      <QuestionsForm
-        questions={questions}
-        onAnswer={(answers) => onAnswer(part.toolCallId, answers)}
-      />
-    );
+    return answer === undefined ? null : <QuestionsForm questions={questions} onAnswer={answer} />;
   }
 
   const answers =
     part.state === "output-available" ? answersSchema.safeParse(part.output).data : undefined;
 
   return (
-    <Trace>
-      <TraceCollapsible>
-        <TraceHeader
-          icon={<MessageCircleQuestionIcon />}
-          title={t(($) => $.ask.title, { count: questions.length })}
-          description={t(($) => (answers === undefined ? $.ask.unanswered : $.ask.answered))}
-          status={part.state === "output-error" ? "error" : undefined}
-        />
-        <TraceCollapsibleContent>
-          <dl className="flex flex-col gap-2 text-sm">
-            {questions.map(({ question }, index) => (
-              <div key={index}>
-                <dt className="font-medium">{question}</dt>
-                <dd className="text-muted-foreground">
-                  {answers?.[index]?.answers.join(", ") || t(($) => $.ask.noAnswer)}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
-    </Trace>
+    <TraceSection
+      icon={<MessageCircleQuestionIcon />}
+      title={t(($) => $.ask.title, { count: questions.length })}
+      description={t(($) => (answers === undefined ? $.ask.unanswered : $.ask.answered))}
+      status={part.state === "output-error" ? "error" : undefined}
+    >
+      <dl className="flex flex-col gap-2 text-sm">
+        {questions.map(({ question }, index) => (
+          <div key={index}>
+            <dt className="font-medium">{question}</dt>
+            <dd className="text-muted-foreground">
+              {answers?.[index]?.answers.join(", ") || t(($) => $.ask.noAnswer)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </TraceSection>
   );
 }
 
@@ -691,18 +614,13 @@ export function TodoItems({ todos }: { todos: Todo[] }) {
 /** A call that wrote the todo list, which shows the list it wrote. */
 function TodoCall({ todos }: { todos: Todo[] }) {
   return (
-    <Trace>
-      <TraceCollapsible>
-        <TraceHeader
-          icon={<ListTodoIcon />}
-          title={t(($) => $.todo.title)}
-          description={todoProgress(todos)}
-        />
-        <TraceCollapsibleContent>
-          <TodoItems todos={todos} />
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
-    </Trace>
+    <TraceSection
+      icon={<ListTodoIcon />}
+      title={t(($) => $.todo.title)}
+      description={todoProgress(todos)}
+    >
+      <TodoItems todos={todos} />
+    </TraceSection>
   );
 }
 
@@ -738,20 +656,19 @@ interface CheckpointProps {
 /** The summary that replaces the messages before it in requests, which deleting it sends again. */
 function Checkpoint({ summary, busy, onDelete }: CheckpointProps) {
   return (
-    <Trace>
-      <TraceCollapsible>
-        <TraceHeader icon={<FoldVerticalIcon />} title={t(($) => $.message.checkpoint)} />
-        <TraceCollapsibleContent className="flex flex-col gap-2">
-          <Markdown streaming={false}>{summary}</Markdown>
-          <div className="flex gap-1">
-            <CopyButton text={summary} />
-            <Action label={t(($) => $.message.deleteCheckpoint)} disabled={busy} onClick={onDelete}>
-              <Trash2Icon />
-            </Action>
-          </div>
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
-    </Trace>
+    <TraceSection
+      icon={<FoldVerticalIcon />}
+      title={t(($) => $.message.checkpoint)}
+      contentClassName="flex flex-col gap-2"
+    >
+      <Markdown streaming={false}>{summary}</Markdown>
+      <div className="flex gap-1">
+        <CopyButton text={summary} />
+        <Action label={t(($) => $.message.deleteCheckpoint)} disabled={busy} onClick={onDelete}>
+          <Trash2Icon />
+        </Action>
+      </div>
+    </TraceSection>
   );
 }
 

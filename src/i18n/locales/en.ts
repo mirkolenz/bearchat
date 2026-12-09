@@ -83,7 +83,6 @@ export const en = {
     skipped_other: "{{count}} messages of this chat could not be loaded",
     changedElsewhere: "This chat was changed in another tab",
     changedElsewhereHint: "This tab continues in a copy, so that the replies of both are kept.",
-    agentChangedElsewhereHint: "The agent stopped, so that the changes of the other tab are kept.",
     busy: "Wait for the reply to finish",
     temporaryHint: "This chat is not saved.",
     start: "Start chatting with {{model}}.",
@@ -142,6 +141,7 @@ export const en = {
       "output-error": "failed",
       "output-denied": "denied",
     },
+    stopped: "stopped",
   },
   ask: {
     title_one: "Question",
@@ -169,26 +169,6 @@ export const en = {
       completed: "completed",
     },
   },
-  agents: {
-    title: "Agents",
-    select: "Agent",
-    running_one: "{{count}} agent running",
-    running_other: "{{count}} agents running",
-    status: {
-      running: "working",
-      approval: "waiting for approval",
-      input: "waiting for input",
-      done: "finished",
-      failed: "failed",
-      stopped: "stopped",
-      incomplete: "incomplete",
-    },
-    tool: "using {{tool}}",
-    notice: "{{description}}: {{status}}",
-    background: "Move to background",
-    stop: "Stop agent",
-    unavailable: "This agent is no longer available.",
-  },
   composer: {
     placeholder: "Send a message",
     more: "More",
@@ -197,11 +177,10 @@ export const en = {
     contextUsed: "Context used",
     stop: "Stop",
     summarize: "Summarize conversation",
-    interrupt: "Interrupt with this message",
     queued: "Queued messages",
     sendNow: "Send now",
+    afterStep: "after this step",
     unqueue: "Remove from queue",
-    steering: "joins the reply",
   },
   options: {
     reasoning: "Reasoning",
@@ -236,11 +215,6 @@ export const en = {
     withPrompts: "Skills and MCP prompts",
     source: "Skill",
     use: "Use the {{name}} skill.",
-    issues: {
-      loadFailed: "Skipped, loading failed: {{details}}",
-      invalidYaml: "Skipped, the frontmatter is not valid YAML: {{details}}",
-      noDescription: "Skipped, the frontmatter has no description",
-    },
   },
   inputRequest: {
     title: "{{server}} asks for input",
@@ -271,12 +245,12 @@ export const en = {
       skillTools: {
         label: "Skills",
         description:
-          "Instructions for specific tasks, which the model loads when needed, from folders such as skills/pdf with a SKILL.md in the Files tab. Type / to start one yourself.",
+          "Instructions for specific tasks, which the model reads when needed, from folders such as skills/pdf with a SKILL.md in the Files tab. Needs the file tools. Type / to start one yourself.",
       },
       agentTools: {
         label: "Agents",
         description:
-          "Delegates tasks to agents with the same tools, which work in the foreground or in the background and are shown in a side panel.",
+          "Delegates tasks to agents with the same tools, whose work is shown in their tool calls.",
       },
     },
     mcpServers: "MCP servers",

@@ -1,7 +1,5 @@
 import type { ModelMessage, ToolResultPart } from "ai";
 
-import { skillToolName } from "@/lib/tools/skills";
-
 // the share of the context window that a single tool result may fill
 const outputShare = 0.1;
 // few enough that code and languages other than English rarely take more tokens
@@ -37,15 +35,20 @@ function limitOutput(output: ToolResultPart["output"], limit: number): ToolResul
       const type = output.type === "json" ? "text" : "error-text";
       return text.length <= limit ? output : { type, value: truncate(text, limit) };
     }
-    // the text parts share the limit, while files such as images pass
+    // the text parts are cut as one text, so the note is added once, while files such as images pass
     case "content": {
-      const share = Math.floor(limit / output.value.filter((part) => part.type === "text").length);
-      return {
-        ...output,
-        value: output.value.map((part) =>
-          part.type === "text" ? { ...part, text: truncate(part.text, share) } : part,
-        ),
-      };
+      const text = output.value
+        .flatMap((part) => (part.type === "text" ? part.text : []))
+        .join("\n\n");
+      return text.length <= limit
+        ? output
+        : {
+            ...output,
+            value: [
+              { type: "text", text: truncate(text, limit) },
+              ...output.value.filter((part) => part.type !== "text"),
+            ],
+          };
     }
     default:
       return output;
@@ -56,7 +59,6 @@ function limitOutput(output: ToolResultPart["output"], limit: number): ToolResul
  * Limits what the model reads of each tool result to a share of the context window,
  * so that a large result does not flood the context of small models.
  * The chat keeps the whole result, since the limit only applies to the messages of a step.
- * Skills are exempt, since a skill counts as loaded once, so the model must read all of its instructions.
  */
 export function limitToolResults(
   messages: ModelMessage[],
@@ -68,7 +70,7 @@ export function limitToolResults(
       ? {
           ...message,
           content: message.content.map((part) =>
-            part.type === "tool-result" && part.toolName !== skillToolName
+            part.type === "tool-result"
               ? { ...part, output: limitOutput(part.output, limit) }
               : part,
           ),

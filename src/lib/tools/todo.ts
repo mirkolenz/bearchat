@@ -24,7 +24,7 @@ export function todoCall(part: ChatMessage["parts"][number]): Todo[] | undefined
   return toolCall(part, todoToolName, todoListSchema)?.input.todos;
 }
 
-/** The current list of the chat, which the last successful call wrote, so it needs no storage of its own. */
+/** The list of the last call that ran, empty if there is none. */
 export function currentTodos(messages: readonly ChatMessage[]): Todo[] {
   // scanned from the end, so that only the last call is parsed
   for (const part of messages.flatMap((message) => message.parts).toReversed()) {

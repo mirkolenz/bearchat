@@ -4,7 +4,6 @@ import { z } from "zod";
 
 import { DataSection } from "@/components/data-section";
 import { DialogBody, DialogPanel } from "@/components/dialog-panel";
-import { SkillList } from "@/components/skill-list";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -224,8 +223,6 @@ function SettingsFields() {
             />
           </Field>
         ))}
-      {/* next to the toggle of the skills, which comes last */}
-      {settings.skillTools && <SkillList />}
       {!lockedSettings.has("mcpServers") && (
         <Field>
           <FieldLabel htmlFor="mcp-servers">{t(($) => $.settings.mcpServers)}</FieldLabel>

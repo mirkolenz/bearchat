@@ -1,14 +1,69 @@
+import { useChat } from "@ai-sdk/react";
+import { type FileUIPart, isFileUIPart } from "ai";
+import { ArrowUpIcon, GhostIcon, ListTodoIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { AgentsPanel, RunningAgents } from "@/components/agents-panel";
-import { agentTools } from "@/components/agents";
-import { ChatView } from "@/components/chat-view";
-import { openChat, showChat, stopChat } from "@/components/open-chats";
+import {
+  Action,
+  ChatMessageView,
+  CopyButton,
+  TodoItems,
+  todoProgress,
+} from "@/components/chat-message";
+import { Logo } from "@/components/logo";
+import {
+  compactChat,
+  isBusy,
+  openChat,
+  persistChat,
+  renderInterval,
+  sendChatMessage,
+  sendQueuedNow,
+  showChat,
+  stopChat,
+} from "@/components/open-chats";
+import { PromptForm } from "@/components/prompt-form";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Item, ItemActions, ItemContent, ItemDescription } from "@/components/ui/item";
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@/components/ui/message-scroller";
 import { toast } from "@/components/ui/toast";
+import { TraceLine, TraceTitle } from "@/components/ui/trace";
+import { useStableCallback } from "@/hooks/use-stable-callback";
 import { t } from "@/i18n";
+import {
+  awaitsApproval,
+  type ChatMessage,
+  continueRequest,
+  isCheckpoint,
+  messageText,
+  userMessage,
+} from "@/lib/chat";
+import { config } from "@/lib/config";
 import type { Session } from "@/lib/connection";
-import type { Route } from "@/lib/route";
-import type { LoadedThread } from "@/lib/threads";
+import { errorReport } from "@/lib/errors";
+import { type PromptMessages, serverTools } from "@/lib/mcp";
+import { openThread, type Route } from "@/lib/route";
+import { chatSettingsSchema } from "@/lib/schemas";
+import { type Settings, updateUserSettings, useChatSettings } from "@/lib/settings";
+import { type LoadedThread, saveThread, updateThread } from "@/lib/threads";
+import { currentTodos, type Todo } from "@/lib/tools/todo";
+import { now } from "@/lib/utils";
 
 interface ThreadProps {
   route: Route;
@@ -26,18 +81,292 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
     }
   }, [initial.skipped]);
   // a chat whose reply still runs is shown as it is, instead of as it was loaded
-  const [open] = useState(() => openChat(id, temporary, initial, session, agentTools));
+  const [open] = useState(() => openChat(id, temporary, initial, session));
   useEffect(() => showChat(open), [open]);
+  const settings = useChatSettings(open.settings.useValue(), session.models);
+  const snapshot = chatSettingsSchema.parse(settings);
+
+  // Connects to the MCP servers before the first message, whose request reports the servers that cannot be reached.
+  useEffect(() => {
+    void serverTools(settings, () => undefined);
+  }, [settings]);
+
+  const {
+    messages,
+    setMessages,
+    sendMessage,
+    regenerate,
+    status,
+    error,
+    addToolApprovalResponse,
+    experimental_queuedMessages: queued,
+    experimental_removeQueuedMessage: unqueue,
+  } = useChat({ chat: open.chat, throttle: renderInterval });
+  const summarizing = open.compaction.useValue() !== undefined;
+  const busy = isBusy({
+    status,
+    summarizing,
+    queued: queued.length,
+    paused: open.paused.useValue(),
+  });
+  // a checkpoint replaces the history, whose size is known again after the next reply
+  const contextUsed = messages.findLast(
+    (message) => message.role === "assistant" || isCheckpoint(message),
+  )?.metadata?.contextTokens;
+  const last = messages.at(-1);
+  const todos = currentTodos(messages);
+  const interrupt = open.interrupt.useValue();
+
+  // Changes apply to the user settings, and chat-scoped keys are also stored with the chat.
+  const changeSettings = (patch: Partial<Settings>) => {
+    updateUserSettings(patch);
+    const next = { ...open.settings.get(), ...chatSettingsSchema.parse(patch) };
+    open.settings.set(next);
+
+    if (!temporary) {
+      void updateThread(id, { settings: next });
+    }
+  };
+
+  // Edits outside of a request, which the chat's onFinish does not see, and which a running reply would overwrite.
+  // They apply to the chat's current messages, which the rendered ones may lag behind.
+  const change = (edit: (current: ChatMessage[]) => ChatMessage[]) => {
+    if (busy) {
+      throw new Error(t(($) => $.chat.busy));
+    }
+
+    setMessages((current) => {
+      const next = edit(current);
+      persistChat(open, next);
+      return next;
+    });
+  };
+
+  // The actions of messages keep their identity while a reply streams, so that only the streaming message re-renders.
+  const retry = useStableCallback((messageId: string) => void regenerate({ messageId }));
+  const continueReply = useStableCallback(() => void sendMessage(undefined, continueRequest));
+  // timestamped like new messages, see userMessage
+  const edit = useStableCallback(
+    (messageId: string, text: string, files: FileUIPart[]) =>
+      void sendMessage({ text, files, messageId, metadata: { createdAt: now() } }),
+  );
+  const approve = useStableCallback(
+    (approvalId: string, approved: boolean) =>
+      void addToolApprovalResponse({ id: approvalId, approved }),
+  );
+
+  const fork = useStableCallback((messageId: string) => {
+    const forkId = crypto.randomUUID();
+    const end = messages.findIndex((message) => message.id === messageId) + 1;
+    void saveThread(forkId, snapshot, messages.slice(0, end)).then(() => openThread(forkId));
+  });
+
+  const remove = useStableCallback((messageId: string) =>
+    change((current) => current.filter((message) => message.id !== messageId)),
+  );
+
+  // Prompts load asynchronously, so a reply may have started meanwhile.
+  const insert = useStableCallback((inserted: PromptMessages) =>
+    change((current) => [
+      ...current,
+      ...inserted.map((message) => ({
+        id: crypto.randomUUID(),
+        ...message,
+        metadata: { createdAt: now() },
+      })),
+    ]),
+  );
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <ChatView
-        open={open}
-        temporary={temporary}
-        status={<RunningAgents parentId={id} />}
+    <>
+      <MessageScrollerProvider autoScroll>
+        <MessageScroller className="flex-1">
+          <MessageScrollerViewport>
+            <MessageScrollerContent className="mx-auto w-full max-w-3xl px-4 py-6">
+              {messages.length === 0 && (
+                <Empty className="flex-1">
+                  <EmptyHeader>
+                    <EmptyMedia className="size-16">
+                      {temporary ? (
+                        <GhostIcon className="size-full text-muted-foreground" strokeWidth={1.5} />
+                      ) : (
+                        <Logo className="size-full" />
+                      )}
+                    </EmptyMedia>
+                    <EmptyTitle>
+                      {temporary ? t(($) => $.common.temporaryChat) : config.title}
+                    </EmptyTitle>
+                    <EmptyDescription>
+                      {temporary
+                        ? t(($) => $.chat.temporaryHint)
+                        : t(($) => $.chat.start, { model: settings.model })}
+                    </EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              )}
+              {messages.map((message, index) => (
+                <MessageScrollerItem
+                  key={message.id}
+                  messageId={message.id}
+                  scrollAnchor={message.role === "user"}
+                  // items clip their paint, this padding keeps focus rings at their edges visible
+                  className="-mx-1 px-1"
+                >
+                  <ChatMessageView
+                    message={message}
+                    streaming={status === "streaming" && index === messages.length - 1}
+                    busy={busy}
+                    last={index === messages.length - 1}
+                    contextLength={settings.contextLength}
+                    onRetry={retry}
+                    onContinue={continueReply}
+                    onEdit={edit}
+                    onFork={fork}
+                    onDelete={remove}
+                    onApprove={approve}
+                  />
+                </MessageScrollerItem>
+              ))}
+              {(status === "submitted" || summarizing) && (
+                <MessageScrollerItem messageId="pending">
+                  <TraceLine status="running">
+                    <TraceTitle>
+                      {t(($) => (summarizing ? $.chat.summarizing : $.chat.processing))}
+                    </TraceTitle>
+                  </TraceLine>
+                </MessageScrollerItem>
+              )}
+              {error && <RequestError error={error} onRetry={() => void regenerate()} />}
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+          <MessageScrollerButton aria-label={t(($) => $.app.scrollToEnd)} />
+        </MessageScroller>
+      </MessageScrollerProvider>
+      {busy && todos.some((todo) => todo.status !== "completed") && <PinnedTodos todos={todos} />}
+      {queued.length > 0 && (
+        <QueuedMessages
+          messages={queued}
+          interrupt={interrupt}
+          onSendNow={(messageId) => void sendQueuedNow(open, messageId)}
+          onRemove={unqueue}
+        />
+      )}
+      <PromptForm
+        busy={busy}
+        models={session.models}
+        settings={settings}
+        contextUsed={contextUsed}
+        onSettingsChange={changeSettings}
+        onSubmit={(text, files) => void sendChatMessage(open, userMessage(text, files))}
+        onInsertMessages={insert}
+        // a summary would cut off the tool calls that wait for approval
+        onCompact={
+          last === undefined || isCheckpoint(last) || awaitsApproval(last)
+            ? undefined
+            : () => void compactChat(open)
+        }
         onStop={() => void stopChat(open)}
       />
-      <AgentsPanel parent={open} />
-    </div>
+    </>
+  );
+}
+
+/** The todo list of the model while it works on unfinished items, collapsed to its progress and the current item. */
+function PinnedTodos({ todos }: { todos: Todo[] }) {
+  const current = todos.find((todo) => todo.status === "in_progress");
+
+  return (
+    <Collapsible className="mx-auto flex w-full max-w-3xl flex-col gap-1 px-4 pb-2">
+      <CollapsibleTrigger
+        render={
+          <Button variant="ghost" size="xs" className="max-w-full justify-start self-start" />
+        }
+      >
+        <ListTodoIcon data-icon="inline-start" />
+        <span className="truncate">
+          {[todoProgress(todos), current?.content].filter(Boolean).join(" · ")}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="px-2">
+        <TodoItems todos={todos} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+interface QueuedMessagesProps {
+  messages: ChatMessage[];
+  // the message that is sent once the running step ends
+  interrupt: string | undefined;
+  onSendNow: (messageId: string) => void;
+  onRemove: (messageId: string) => void;
+}
+
+/** The messages that wait for the reply to end, which may send them right away. */
+function QueuedMessages({ messages, interrupt, onSendNow, onRemove }: QueuedMessagesProps) {
+  return (
+    <ul
+      aria-label={t(($) => $.composer.queued)}
+      className="mx-auto flex w-full max-w-3xl flex-col gap-1 px-4 pb-2"
+    >
+      {messages.map((message) => (
+        <Item key={message.id} render={<li />} variant="muted" size="xs">
+          <ItemContent>
+            <ItemDescription className="line-clamp-1">
+              {messageText(message) ||
+                message.parts
+                  .filter(isFileUIPart)
+                  .map((part) => part.filename)
+                  .join(", ")}
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions className="gap-1">
+            {message.id === interrupt ? (
+              <ItemDescription>{t(($) => $.composer.afterStep)}</ItemDescription>
+            ) : (
+              <Action label={t(($) => $.composer.sendNow)} onClick={() => onSendNow(message.id)}>
+                <ArrowUpIcon />
+              </Action>
+            )}
+            <Action label={t(($) => $.composer.unqueue)} onClick={() => onRemove(message.id)}>
+              <XIcon />
+            </Action>
+          </ItemActions>
+        </Item>
+      ))}
+    </ul>
+  );
+}
+
+function RequestError({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  const { title, message, details } = errorReport(error);
+
+  return (
+    <Alert variant="destructive">
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription>
+        {message && <p>{message}</p>}
+        <Collapsible>
+          <div className="flex items-center gap-1">
+            <CollapsibleTrigger
+              render={<Button variant="link" size="xs" className="px-0 text-current" />}
+            >
+              {t(($) => $.chat.errorDetails)}
+            </CollapsibleTrigger>
+            <CopyButton text={details} />
+          </div>
+          <CollapsibleContent>
+            <pre className="max-h-64 overflow-auto overscroll-contain rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap text-foreground">
+              {details}
+            </pre>
+          </CollapsibleContent>
+        </Collapsible>
+      </AlertDescription>
+      <AlertAction>
+        <Button size="sm" variant="outline" onClick={onRetry}>
+          {t(($) => $.common.retry)}
+        </Button>
+      </AlertAction>
+    </Alert>
   );
 }

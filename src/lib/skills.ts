@@ -1,40 +1,24 @@
 // Agent Skills, see https://agentskills.io: folders such as skills/pdf in the file storage with a SKILL.md,
-// whose instructions the model loads when a task needs them.
+// which the system prompt lists like the instructions of MCP servers, and which the model reads with the file tools.
 import { useEffect, useState } from "react";
-import { parse, YAMLError } from "yaml";
+import { parse } from "yaml";
 import { z } from "zod";
 
 import {
   baseName,
   fileRevision,
-  joinPath,
   listPaths,
   parentPath,
-  readBlob,
+  readFile,
   useFileRevision,
 } from "@/lib/files";
 import type { Settings } from "@/lib/settings";
-import { errorMessage } from "@/lib/utils";
 
 export interface Skill {
   // the name of the folder
   name: string;
-  description: string;
-  // the instructions of SKILL.md without the frontmatter
-  body: string;
-}
-
-/** A problem with a SKILL.md that skips its skill, see the translations of the issues. */
-interface SkillIssue {
   path: string;
-  issue: "loadFailed" | "invalidYaml" | "noDescription";
-  details?: string;
-}
-
-interface SkillCatalog {
-  // sorted by name, so that the tool definitions stay a stable part of the cached prompt prefix
-  skills: ReadonlyMap<string, Skill>;
-  issues: readonly SkillIssue[];
+  description?: string;
 }
 
 const skillsFolder = "skills";
@@ -42,8 +26,8 @@ const manifestName = "SKILL.md";
 // Other fields such as the name, which the folder gives, are ignored.
 const frontmatterSchema = z.object({ description: z.string().trim().min(1) });
 
-/** Splits SKILL.md into the YAML between the --- lines that start it and the body after them. */
-function splitFrontmatter(text: string): { yaml: string; body: string } | undefined {
+/** The description in the YAML frontmatter that starts a SKILL.md, undefined if it has none. */
+function skillDescription(text: string): string | undefined {
   const lines = text.split(/\r?\n/);
   const end = lines.findIndex((line, index) => index > 0 && line.trimEnd() === "---");
 
@@ -51,116 +35,85 @@ function splitFrontmatter(text: string): { yaml: string; body: string } | undefi
     return undefined;
   }
 
-  return {
-    yaml: lines.slice(1, end).join("\n"),
-    body: lines
-      .slice(end + 1)
-      .join("\n")
-      .trim(),
-  };
-}
-
-/** Parses the skill of a SKILL.md, or why it is skipped instead. */
-function parseSkill(name: string, path: string, text: string): Skill | SkillIssue {
-  let parts: ReturnType<typeof splitFrontmatter>;
-  let data: unknown;
-
   try {
-    parts = splitFrontmatter(text);
-    data = parts && parse(parts.yaml);
-  } catch (error) {
-    return {
-      path,
-      issue: error instanceof YAMLError ? "invalidYaml" : "loadFailed",
-      details: errorMessage(error),
-    };
+    return frontmatterSchema.safeParse(parse(lines.slice(1, end).join("\n"))).data?.description;
+  } catch {
+    return undefined;
   }
-
-  const frontmatter = frontmatterSchema.safeParse(data);
-
-  if (parts === undefined || !frontmatter.success) {
-    return { path, issue: "noDescription" };
-  }
-
-  return { name, description: frontmatter.data.description, body: parts.body };
 }
-
-// the parsed SKILL.md files by path, which are only read again after they changed
-let parsed = new Map<string, { lastModified: number; size: number; result: Skill | SkillIssue }>();
 
 /** The skills in the skills folder, sorted by name since the listing is sorted by path. */
-async function loadCatalog(): Promise<SkillCatalog> {
+async function loadSkills(): Promise<Skill[]> {
   // a missing folder holds no skills
   const entries = await listPaths(skillsFolder, 2).catch(() => []);
-  const manifests = entries.flatMap(({ path, kind }) => {
-    const folder = parentPath(path);
-    return kind === "file" && baseName(path) === manifestName && parentPath(folder) === skillsFolder
-      ? [{ name: baseName(folder), path }]
-      : [];
-  });
-  const next: typeof parsed = new Map();
-  const results = await Promise.all(
-    manifests.map(async ({ name, path }): Promise<Skill | SkillIssue> => {
-      try {
-        const file = await readBlob(path);
-        const { lastModified, size } = file;
-        const cached = parsed.get(path);
-        const entry =
-          cached?.lastModified === lastModified && cached.size === size
-            ? cached
-            : { lastModified, size, result: parseSkill(name, path, await file.text()) };
-        next.set(path, entry);
-        return entry.result;
-      } catch (error) {
-        return { path, issue: "loadFailed", details: errorMessage(error) };
-      }
-    }),
+  const manifests = entries.filter(
+    ({ path, kind }) =>
+      kind === "file" &&
+      baseName(path) === manifestName &&
+      parentPath(parentPath(path)) === skillsFolder,
   );
-  parsed = next;
-  return {
-    skills: new Map(
-      results.flatMap((result) => ("issue" in result ? [] : [[result.name, result]])),
-    ),
-    issues: results.filter((result) => "issue" in result),
-  };
+  return Promise.all(
+    manifests.map(async ({ path }) => ({
+      name: baseName(parentPath(path)),
+      path,
+      description: skillDescription(await readFile(path).catch(() => "")),
+    })),
+  );
 }
 
-// the catalog of the latest revision of the files, loaded again only after they changed
-let latest: { revision: number; catalog: Promise<SkillCatalog> } | undefined;
+// the skills of the latest revision of the files, loaded again only after they changed
+let latest: { revision: number; skills: Promise<Skill[]> } | undefined;
 
-/** The skills of the files if the skill tools are enabled. */
-export function enabledSkillCatalog({ skillTools }: Pick<Settings, "skillTools">) {
-  return skillTools ? skillCatalog() : undefined;
-}
-
-/** The skills of the files, which requests wait for. */
-export function skillCatalog(): Promise<SkillCatalog> {
-  if (latest?.revision !== fileRevision()) {
-    latest = { revision: fileRevision(), catalog: loadCatalog() };
+/** The skills of the files, which the model only reads with the file tools, so they need both. */
+function listSkills({ skillTools, fileTools }: Pick<Settings, "skillTools" | "fileTools">) {
+  if (!skillTools || !fileTools) {
+    return Promise.resolve([]);
   }
 
-  return latest.catalog;
+  if (latest?.revision !== fileRevision()) {
+    latest = { revision: fileRevision(), skills: loadSkills() };
+  }
+
+  return latest.skills;
 }
 
-const emptyCatalog: SkillCatalog = { skills: new Map(), issues: [] };
+/**
+ * The part of the system prompt that lists the skills, empty if there are none.
+ * It only changes with the skills, so servers keep reusing the cached prompt prefix.
+ */
+export async function skillInstructions(settings: Settings): Promise<string> {
+  const skills = await listSkills(settings);
 
-/** The skills for the interface, which only loads them if enabled. */
-export function useSkillCatalog(enabled: boolean): SkillCatalog {
+  if (skills.length === 0) {
+    return "";
+  }
+
+  return [
+    "Skills are folders in the file storage with instructions for specific tasks.",
+    "Before working on a task that matches a skill, read its SKILL.md with the file tools and follow it.",
+    "Relative paths in a skill refer to its folder.",
+    "<skills>",
+    ...skills.map(({ name, path, description }) =>
+      [`- ${name} (${path})`, description].filter(Boolean).join(": "),
+    ),
+    "</skills>",
+  ].join("\n");
+}
+
+/** The skills for the interface, which loads them again after the files changed. */
+export function useSkills(settings: Pick<Settings, "skillTools" | "fileTools">): Skill[] {
   const revision = useFileRevision();
-  const [catalog, setCatalog] = useState(emptyCatalog);
+  const { skillTools, fileTools } = settings;
+  const [skills, setSkills] = useState<Skill[]>([]);
 
   useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-
     let current = true;
 
     const load = async () => {
-      const next = await skillCatalog();
+      const next = await listSkills({ skillTools, fileTools });
 
       if (current) {
-        setCatalog(next);
+        setSkills(next);
       }
     };
 
@@ -168,19 +121,7 @@ export function useSkillCatalog(enabled: boolean): SkillCatalog {
     return () => {
       current = false;
     };
-  }, [enabled, revision]);
+  }, [skillTools, fileTools, revision]);
 
-  return enabled ? catalog : emptyCatalog;
-}
-
-/** The instructions of a skill in the framing that the standard suggests. */
-export function skillContent(skill: Skill): string {
-  return [
-    `<skill_content name=${JSON.stringify(skill.name)}>`,
-    skill.body,
-    "",
-    `The skill's files are in the folder ${joinPath(skillsFolder, skill.name)} of the browser's file storage, ` +
-      "and relative paths in this skill refer to that folder.",
-    "</skill_content>",
-  ].join("\n");
+  return skills;
 }

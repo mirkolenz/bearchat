@@ -86,8 +86,6 @@ export const de: Translations = {
     changedElsewhere: "Dieser Chat wurde in einem anderen Tab geändert",
     changedElsewhereHint:
       "Dieser Tab wird in einer Kopie fortgesetzt, damit die Antworten beider Tabs erhalten bleiben.",
-    agentChangedElsewhereHint:
-      "Der Agent wurde gestoppt, damit die Änderungen des anderen Tabs erhalten bleiben.",
     busy: "Warten Sie, bis die Antwort fertig ist",
     temporaryHint: "Dieser Chat wird nicht gespeichert.",
     start: "Beginnen Sie einen Chat mit {{model}}.",
@@ -146,6 +144,7 @@ export const de: Translations = {
       "output-error": "fehlgeschlagen",
       "output-denied": "abgelehnt",
     },
+    stopped: "gestoppt",
   },
   ask: {
     title_one: "Frage",
@@ -173,26 +172,6 @@ export const de: Translations = {
       completed: "erledigt",
     },
   },
-  agents: {
-    title: "Agenten",
-    select: "Agent",
-    running_one: "{{count}} Agent läuft",
-    running_other: "{{count}} Agenten laufen",
-    status: {
-      running: "arbeitet",
-      approval: "wartet auf Freigabe",
-      input: "wartet auf Eingabe",
-      done: "fertig",
-      failed: "fehlgeschlagen",
-      stopped: "gestoppt",
-      incomplete: "unvollständig",
-    },
-    tool: "nutzt {{tool}}",
-    notice: "{{description}}: {{status}}",
-    background: "In den Hintergrund verschieben",
-    stop: "Agent stoppen",
-    unavailable: "Dieser Agent ist nicht mehr verfügbar.",
-  },
   composer: {
     placeholder: "Nachricht schreiben",
     more: "Mehr",
@@ -201,11 +180,10 @@ export const de: Translations = {
     contextUsed: "Genutzter Kontext",
     stop: "Stoppen",
     summarize: "Unterhaltung zusammenfassen",
-    interrupt: "Mit dieser Nachricht unterbrechen",
     queued: "Wartende Nachrichten",
     sendNow: "Jetzt senden",
+    afterStep: "nach diesem Schritt",
     unqueue: "Aus der Warteschlange entfernen",
-    steering: "fließt in die Antwort ein",
   },
   options: {
     reasoning: "Denkaufwand",
@@ -240,11 +218,6 @@ export const de: Translations = {
     withPrompts: "Skills und MCP-Prompts",
     source: "Skill",
     use: "Nutze den Skill {{name}}.",
-    issues: {
-      loadFailed: "Übersprungen, das Laden ist fehlgeschlagen: {{details}}",
-      invalidYaml: "Übersprungen, das Frontmatter ist kein gültiges YAML: {{details}}",
-      noDescription: "Übersprungen, das Frontmatter hat keine Beschreibung",
-    },
   },
   inputRequest: {
     title: "{{server}} bittet um Eingabe",
@@ -276,12 +249,12 @@ export const de: Translations = {
       skillTools: {
         label: "Skills",
         description:
-          "Anleitungen für bestimmte Aufgaben, die das Modell bei Bedarf lädt, aus Ordnern wie skills/pdf mit einer SKILL.md im Tab Dateien. Mit / starten Sie selbst einen.",
+          "Anleitungen für bestimmte Aufgaben, die das Modell bei Bedarf liest, aus Ordnern wie skills/pdf mit einer SKILL.md im Tab Dateien. Benötigt die Dateiwerkzeuge. Mit / starten Sie selbst einen.",
       },
       agentTools: {
         label: "Agenten",
         description:
-          "Delegiert Aufgaben an Agenten mit denselben Werkzeugen, die im Vorder- oder Hintergrund arbeiten und in einer Seitenleiste angezeigt werden.",
+          "Delegiert Aufgaben an Agenten mit denselben Werkzeugen, deren Arbeit in ihren Werkzeugaufrufen angezeigt wird.",
       },
     },
     mcpServers: "MCP-Server",
