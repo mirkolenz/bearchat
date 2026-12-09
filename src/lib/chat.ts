@@ -32,7 +32,7 @@ import { agentReply, type RunAgent, subagentPrompt } from "@/lib/tools/agents";
 import { askToolName } from "@/lib/tools/ask";
 import type { ToolPart } from "@/lib/tools/calls";
 import { limitToolResults } from "@/lib/tools/limits";
-import { errorMessage, memoize, now } from "@/lib/utils";
+import { errorMessage, memoize, now, sampled } from "@/lib/utils";
 
 export type ChatMessage = UIMessage<z.infer<typeof metadataSchema>, never, UITools>;
 type Metadata = NonNullable<ChatMessage["metadata"]>;
@@ -389,6 +389,8 @@ async function createAgent(context: ChatContext, mode: AgentMode, subagent = fal
 }
 
 /** Runs agents for the model of a chat, streaming the reply of each one as it grows. */
+const agentUpdateInterval = 200;
+
 function agentRunner(context: ChatContext): RunAgent {
   return async function* ({ prompt, reasoning = context.settings.reasoning }, abortSignal) {
     const [agent, task] = await Promise.all([
@@ -404,7 +406,11 @@ function agentRunner(context: ChatContext): RunAgent {
       messageMetadata: ({ part }) =>
         part.type === "finish" ? { finishReason: part.finishReason } : undefined,
     });
-    yield* readUIMessageStream<ChatMessage>({ stream, terminateOnError: true });
+    // every update copies the whole reply into the chat, which the chat only renders once per interval anyway
+    yield* sampled(
+      readUIMessageStream<ChatMessage>({ stream, terminateOnError: true }),
+      agentUpdateInterval,
+    );
   };
 }
 

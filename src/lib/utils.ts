@@ -44,6 +44,53 @@ export function lazy<T>(init: () => Promise<T>): () => Promise<T> {
 }
 
 /** Memoizes an asynchronous function by its argument, where a failure is retried on the next call. */
+/**
+ * Passes on the values of a source at most once per interval, but always the latest and the last one,
+ * for sources whose values replace each other, such as snapshots of a growing message.
+ */
+export async function* sampled<T>(source: AsyncIterable<T>, interval: number): AsyncGenerator<T> {
+  const iterator = source[Symbol.asyncIterator]();
+  let pending: { value: T } | undefined;
+  // resolves once the pending value is due
+  let due: Promise<undefined> | undefined;
+  let passedAt = -Infinity;
+
+  try {
+    let next = iterator.next();
+
+    while (true) {
+      // undefined when the pending value is due
+      const result = await (due === undefined ? next : Promise.race([next, due]));
+      const ended = result?.done === true;
+
+      if (result !== undefined && result.done !== true) {
+        next = iterator.next();
+        pending = { value: result.value };
+      }
+
+      if (pending !== undefined) {
+        if (result === undefined || ended || performance.now() - passedAt >= interval) {
+          const { value } = pending;
+          pending = undefined;
+          due = undefined;
+          passedAt = performance.now();
+          yield value;
+        } else {
+          due ??= new Promise((resolve) =>
+            setTimeout(resolve, passedAt + interval - performance.now()),
+          );
+        }
+      }
+
+      if (ended) {
+        return;
+      }
+    }
+  } finally {
+    await iterator.return?.();
+  }
+}
+
 export function memoize<K, V>(init: (key: K) => Promise<V>): (key: K) => Promise<V> {
   const cache = new Map<K, Promise<V>>();
   return (key) => {
