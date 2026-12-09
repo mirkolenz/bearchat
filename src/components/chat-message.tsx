@@ -63,15 +63,22 @@ import {
 } from "@/components/ui/trace";
 import { compactNumber, decimalNumber, secondsDuration, t } from "@/i18n";
 import { useBlobURL } from "@/lib/blobs";
-import { type ChatMessage, isCheckpoint, maxSteps, messageText, stopReason } from "@/lib/chat";
+import {
+  type ChatMessage,
+  isCheckpoint,
+  maxSteps,
+  messageText,
+  steeredMessage,
+  stopReason,
+} from "@/lib/chat";
 import { speak } from "@/lib/speech";
 import { agentFinished, agentInputSchema, agentReply, agentToolName } from "@/lib/tools/agents";
 import {
+  type Answers,
   answersSchema,
   askToolName,
   questionsSchema,
   type Question,
-  useAnswer,
 } from "@/lib/tools/ask";
 import { toolCall, type ToolPart } from "@/lib/tools/calls";
 import { type ContentResult, contentResultSchema } from "@/lib/tools/content";
@@ -91,7 +98,13 @@ interface ChatMessageViewProps {
   onEdit: (messageId: string, text: string, files: FileUIPart[]) => void;
   onFork: (messageId: string) => void;
   onDelete: (messageId: string) => void;
+  responses: Responses;
+}
+
+// how the user responds to the tool calls that wait, which only those of the last message do
+export interface Responses {
   onApprove: (approvalId: string, approved: boolean) => void;
+  onAnswer: (toolCallId: string, answers: Answers) => void;
 }
 
 // Memoized, so that only the streaming message re-renders while a reply streams.
@@ -106,7 +119,7 @@ export const ChatMessageView = memo(function ChatMessageView({
   onEdit,
   onFork,
   onDelete,
-  onApprove,
+  responses,
 }: ChatMessageViewProps) {
   const [editing, setEditing] = useState(false);
   const isUser = message.role === "user";
@@ -136,7 +149,11 @@ export const ChatMessageView = memo(function ChatMessageView({
     <Message align={isUser ? "end" : "start"}>
       <MessageContent>
         {files.length > 0 && <Attachments files={files} />}
-        <MessageParts message={message} streaming={streaming} onApprove={onApprove} />
+        <MessageParts
+          message={message}
+          streaming={streaming}
+          responses={last ? responses : undefined}
+        />
         {stopped && (
           <TraceLine status="error">
             <TraceIcon>
@@ -211,16 +228,16 @@ export const ChatMessageView = memo(function ChatMessageView({
 interface MessagePartsProps {
   message: ChatMessage;
   streaming: boolean;
-  onApprove: (approvalId: string, approved: boolean) => void;
+  responses?: Responses;
 }
 
 /** The text, reasoning and tool calls of a message, also of the replies of agents within it. */
-function MessageParts({ message, streaming, onApprove }: MessagePartsProps) {
+function MessageParts({ message, streaming, responses }: MessagePartsProps) {
   return message.parts.map((part, index) => {
     const key = `${message.id}-${index}`;
 
     if (isToolUIPart(part)) {
-      return <ToolPartView key={key} part={part} streaming={streaming} onApprove={onApprove} />;
+      return <ToolPartView key={key} part={part} streaming={streaming} responses={responses} />;
     }
 
     switch (part.type) {
@@ -236,6 +253,13 @@ function MessageParts({ message, streaming, onApprove }: MessagePartsProps) {
         );
       case "reasoning":
         return <Reasoning key={key} part={part} streaming={streaming} />;
+      // a message that the user steered into the reply
+      case "steering-message":
+        return (
+          <div key={key} className="flex flex-col items-end">
+            <MessageParts message={steeredMessage(part)} streaming={false} />
+          </div>
+        );
       default:
         return null;
     }
@@ -367,13 +391,13 @@ interface ToolPartViewProps {
   part: ToolPart;
   // whether the message streams, which an agent's reply only does while its call runs
   streaming: boolean;
-  onApprove: (id: string, approved: boolean) => void;
+  responses?: Responses;
 }
 
 /** A tool call, shown by what its tool does once its input is complete, and otherwise like any tool. */
-function ToolPartView({ part, streaming, onApprove }: ToolPartViewProps) {
+function ToolPartView({ part, streaming, responses }: ToolPartViewProps) {
   return (
-    specialToolView(part, streaming, onApprove) ?? <ToolCall part={part} onApprove={onApprove} />
+    specialToolView(part, streaming, responses) ?? <ToolCall part={part} responses={responses} />
   );
 }
 
@@ -381,14 +405,14 @@ function ToolPartView({ part, streaming, onApprove }: ToolPartViewProps) {
 function specialToolView(
   part: ToolPart,
   streaming: boolean,
-  onApprove: ToolPartViewProps["onApprove"],
+  responses: Responses | undefined,
 ): ReactNode {
   switch (getToolName(part)) {
     case agentToolName: {
       const description = toolCall(part, agentToolName, agentInputSchema)?.input.description;
       return (
         description !== undefined && (
-          <AgentCall part={part} title={description} streaming={streaming} onApprove={onApprove} />
+          <AgentCall part={part} title={description} streaming={streaming} />
         )
       );
     }
@@ -398,17 +422,12 @@ function specialToolView(
     }
     case askToolName: {
       const questions = toolCall(part, askToolName, questionsSchema)?.input.questions;
-      return questions && <AskCall part={part} questions={questions} />;
+      return questions && <AskCall part={part} questions={questions} responses={responses} />;
     }
   }
 }
 
-interface ToolCallProps {
-  part: ToolPart;
-  onApprove: (id: string, approved: boolean) => void;
-}
-
-function ToolCall({ part, onApprove }: ToolCallProps) {
+function ToolCall({ part, responses }: { part: ToolPart; responses?: Responses }) {
   const failed = part.state === "output-error" || part.state === "output-denied";
   const running = part.state === "input-streaming" || part.state === "input-available";
 
@@ -420,12 +439,17 @@ function ToolCall({ part, onApprove }: ToolCallProps) {
       status={failed ? "error" : running ? "running" : undefined}
       contentClassName="flex flex-col gap-3"
       footer={
-        part.state === "approval-requested" && (
+        part.state === "approval-requested" &&
+        responses !== undefined && (
           <div className="flex gap-2">
-            <Button size="sm" onClick={() => onApprove(part.approval.id, true)}>
+            <Button size="sm" onClick={() => responses.onApprove(part.approval.id, true)}>
               {t(($) => $.tool.approve)}
             </Button>
-            <Button size="sm" variant="outline" onClick={() => onApprove(part.approval.id, false)}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => responses.onApprove(part.approval.id, false)}
+            >
               {t(($) => $.tool.deny)}
             </Button>
           </div>
@@ -518,11 +542,10 @@ interface AgentCallProps {
   part: ToolPart;
   title: string;
   streaming: boolean;
-  onApprove: (id: string, approved: boolean) => void;
 }
 
 /** The call of an agent with its reply, which grows while the agent runs. */
-function AgentCall({ part, title, streaming, onApprove }: AgentCallProps) {
+function AgentCall({ part, title, streaming }: AgentCallProps) {
   const reply = agentReply(part);
   const running =
     streaming &&
@@ -540,18 +563,27 @@ function AgentCall({ part, title, streaming, onApprove }: AgentCallProps) {
       status={part.state === "output-error" ? "error" : running ? "running" : undefined}
       contentClassName="flex flex-col gap-3 border-l pl-3"
     >
-      {reply && <MessageParts message={reply} streaming={running} onApprove={onApprove} />}
+      {reply && <MessageParts message={reply} streaming={running} />}
       <ToolError part={part} />
     </TraceSection>
   );
 }
 
-/** Questions of the model, asked in a form while the call waits for them, and with their answers once it ended. */
-function AskCall({ part, questions }: { part: ToolPart; questions: Question[] }) {
-  const answer = useAnswer(part.toolCallId);
+interface AskCallProps {
+  part: ToolPart;
+  questions: Question[];
+  responses?: Responses;
+}
 
-  if (part.state === "input-available") {
-    return answer === undefined ? null : <QuestionsForm questions={questions} onAnswer={answer} />;
+/** Questions of the model, asked in a form while the call waits for them, and with their answers once it ended. */
+function AskCall({ part, questions, responses }: AskCallProps) {
+  if (part.state === "input-available" && responses !== undefined) {
+    return (
+      <QuestionsForm
+        questions={questions}
+        onAnswer={(answers) => responses.onAnswer(part.toolCallId, answers)}
+      />
+    );
   }
 
   const answers =

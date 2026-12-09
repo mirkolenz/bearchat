@@ -1,7 +1,7 @@
-import { tool } from "ai";
+import { getToolName, isToolUIPart, lastAssistantMessageIsCompleteWithToolCalls, tool } from "ai";
 import { z } from "zod";
 
-import { createStore } from "@/lib/store";
+import type { ChatMessage } from "@/lib/chat";
 
 export const askToolName = "ask_user";
 
@@ -26,52 +26,31 @@ export const answersSchema = z.array(
 
 export type Answers = z.infer<typeof answersSchema>;
 
-type Answer = (answers: Answers) => void;
-
-// the calls that wait for answers, by their ids, with the functions that answer them
-const waiting = createStore<ReadonlyMap<string, Answer>>(new Map());
-
-function setWaiting(toolCallId: string, answer?: Answer) {
-  const next = new Map(waiting.get());
-
-  if (answer === undefined) {
-    next.delete(toolCallId);
-  } else {
-    next.set(toolCallId, answer);
-  }
-
-  waiting.set(next);
-}
-
-/** The function that answers the questions of a call, undefined unless the call waits for answers. */
-export function useAnswer(toolCallId: string): Answer | undefined {
-  return waiting.useValue().get(toolCallId);
-}
-
 /**
- * The tool that asks the user questions, which waits for the answers in the chat like any running tool,
- * so stopping the reply ends it.
+ * The tool that asks the user questions. Without an execute function, the reply ends with the questions,
+ * and continues once the user answered them, see questionsAnswered.
+ * Agents run inside a tool call, where nobody can answer, so for them it fails.
  */
-export const askTools = {
-  [askToolName]: tool({
+export function createAskTools(agent: boolean) {
+  const ask = {
     description:
       "Ask the user questions and wait for the answers. " +
       "Only ask when you need a decision or information that only the user has. " +
       "Offer options when the likely answers are known, the user can always write another answer.",
     inputSchema: questionsSchema,
-    execute: (_input, { toolCallId, abortSignal }) =>
-      new Promise<Answers>((resolve, reject) => {
-        abortSignal?.throwIfAborted();
-        const abort = () => {
-          setWaiting(toolCallId);
-          reject(abortSignal?.reason);
-        };
-        abortSignal?.addEventListener("abort", abort, { once: true });
-        setWaiting(toolCallId, (answers) => {
-          abortSignal?.removeEventListener("abort", abort);
-          setWaiting(toolCallId);
-          resolve(answers);
-        });
-      }),
-  }),
-};
+  };
+  const fail = async (): Promise<Answers> => {
+    throw new Error("Agents cannot ask the user, report the open questions instead");
+  };
+  return { [askToolName]: agent ? tool({ ...ask, execute: fail }) : tool(ask) };
+}
+
+/** Whether the last step of the reply asked questions that the user answered, so that the reply continues. */
+export function questionsAnswered({ messages }: { messages: ChatMessage[] }): boolean {
+  const parts = messages.at(-1)?.parts ?? [];
+  const step = parts.slice(parts.findLastIndex((part) => part.type === "step-start") + 1);
+  return (
+    lastAssistantMessageIsCompleteWithToolCalls({ messages }) &&
+    step.some((part) => isToolUIPart(part) && getToolName(part) === askToolName)
+  );
+}

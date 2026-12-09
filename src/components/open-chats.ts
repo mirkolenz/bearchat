@@ -5,7 +5,6 @@ import { toastError } from "@/components/toaster";
 import { toast } from "@/components/ui/toast";
 import { t } from "@/i18n";
 import {
-  awaitsAnswers,
   type ChatContext,
   type ChatMessage,
   checkpointMessage,
@@ -23,7 +22,8 @@ import { openThread } from "@/lib/route";
 import { chatSettingsSchema, metadataSchema } from "@/lib/schemas";
 import { type ChatSettings, currentChatSettings, type ResolvedSettings } from "@/lib/settings";
 import { createStore, type Store } from "@/lib/store";
-import { type LoadedThread, threadSaver, watchDeletedThreads } from "@/lib/threads";
+import { type LoadedThread, saveThread, threadSaver, watchDeletedThreads } from "@/lib/threads";
+import { questionsAnswered } from "@/lib/tools/ask";
 
 /** A chat that is shown or still busy, so replies keep running while other chats are shown. */
 export interface OpenChat {
@@ -33,14 +33,12 @@ export interface OpenChat {
   readonly settings: Store<ChatSettings>;
   // the running summary of the conversation, which stopping the chat aborts
   readonly compaction: Store<AbortController | undefined>;
-  // whether the queue waits for the next message, since the last reply was stopped or failed
-  readonly paused: Store<boolean>;
-  // the queued message to send once the running step ends, see sendQueuedNow
-  readonly interrupt: Store<string | undefined>;
   // the number of views that show the chat
   readonly views: Store<number>;
   // undefined for temporary chats
   readonly save: ReturnType<typeof threadSaver> | undefined;
+  // adds a message to the running reply, resolving whether it was delivered
+  readonly steer: ReturnType<typeof createTransport>["steer"];
 }
 
 const openChats = new Map<string, OpenChat>();
@@ -72,27 +70,17 @@ function isReplying(status: ChatStatus): boolean {
   return status === "submitted" || status === "streaming";
 }
 
-/** What a chat is doing, for the interface as for the chats in the background. */
-interface Activity {
-  status: ChatStatus;
-  summarizing: boolean;
-  queued: number;
-  paused: boolean;
+/** Whether the chat replies or summarizes, which changes to the conversation must wait for. */
+export function isBusy(status: ChatStatus, summarizing: boolean): boolean {
+  return isReplying(status) || summarizing;
 }
 
-/** Whether the chat replies, summarizes, or has queued messages that are sent once it is done, unless they are paused. */
-export function isBusy({ status, summarizing, queued, paused }: Activity): boolean {
-  return isReplying(status) || summarizing || (queued > 0 && !paused);
-}
-
-/** Whether the chat is busy or holds queued messages, which exist only in memory, so they count also while paused. */
+/** Whether the chat is busy or holds queued messages, which exist only in memory. */
 function isNeeded(open: OpenChat): boolean {
-  return isBusy({
-    status: open.chat.status,
-    summarizing: open.compaction.get() !== undefined,
-    queued: open.chat.experimental_queuedMessages.length,
-    paused: false,
-  });
+  return (
+    isBusy(open.chat.status, open.compaction.get() !== undefined) ||
+    open.chat.experimental_queuedMessages.length > 0
+  );
 }
 
 function currentSettings(open: OpenChat): ResolvedSettings {
@@ -105,17 +93,21 @@ function chatContext(open: OpenChat): ChatContext {
     settings: currentSettings(open),
     threadId: open.chat.id,
     onServerError: reportServerError,
-    // unless the message was removed from the queue meanwhile
-    interrupted: () => {
-      const id = open.interrupt.get();
-      return open.chat.experimental_queuedMessages.some((message) => message.id === id);
-    },
   };
 }
 
+const savedSettings = (open: OpenChat) => chatSettingsSchema.parse(currentSettings(open));
+
 /** Saves the messages with the chat's settings, unless the chat is temporary. */
 export function persistChat(open: OpenChat, messages: ChatMessage[]) {
-  void open.save?.(chatSettingsSchema.parse(currentSettings(open)), messages);
+  void open.save?.(savedSettings(open), messages);
+}
+
+/** Saves the messages as a new chat with the chat's settings, resolving to its id. */
+export async function forkChat(open: OpenChat, messages: readonly ChatMessage[]): Promise<string> {
+  const forkId = crypto.randomUUID();
+  await saveThread(forkId, savedSettings(open), messages);
+  return forkId;
 }
 
 function closeIfUnused(open: OpenChat) {
@@ -140,8 +132,28 @@ export function showChat(open: OpenChat): () => void {
 export async function stopChat(open: OpenChat): Promise<void> {
   open.compaction.get()?.abort();
   await open.chat.stop();
-  open.paused.set(true);
   closeIfUnused(open);
+}
+
+/**
+ * Stops a chat that another tab saved meanwhile and saves it as a new chat, which a view of it opens,
+ * so that the replies of both tabs are kept.
+ */
+async function forkChanged(open: OpenChat) {
+  if (openChats.get(open.chat.id) === open) {
+    openChats.delete(open.chat.id);
+  }
+
+  await stopChat(open);
+  toast.add({
+    title: t(($) => $.chat.changedElsewhere),
+    description: t(($) => $.chat.changedElsewhereHint),
+  });
+  const forkId = await forkChat(open, open.chat.messages);
+
+  if (open.views.get() > 0) {
+    openThread(forkId);
+  }
 }
 
 // deleting a chat stops its reply, also when another tab deleted it
@@ -156,8 +168,8 @@ watchDeletedThreads((ids) => {
   }
 });
 
-/** Summarizes the conversation into a checkpoint, while messages sent meanwhile wait, see sendChatMessage. */
-export async function compactChat(open: OpenChat): Promise<void> {
+/** Summarizes the conversation into a checkpoint, while the composer keeps new messages, see Thread. */
+async function compact(open: OpenChat): Promise<void> {
   const controller = new AbortController();
   open.compaction.set(controller);
 
@@ -172,43 +184,27 @@ export async function compactChat(open: OpenChat): Promise<void> {
     }
   } finally {
     open.compaction.set(undefined);
-    closeIfUnused(open);
   }
 }
 
-/** Sends a message once the running summary ended, which the chat queues while a reply runs. */
-export async function sendChatMessage(open: OpenChat, message: ChatMessage) {
-  await open.compaction.when((controller) => controller === undefined);
-  await open.chat.sendMessage(message);
+/** Summarizes the conversation on request of the user, see compact. */
+export async function compactChat(open: OpenChat): Promise<void> {
+  await compact(open);
+  closeIfUnused(open);
 }
 
-/**
- * Sends a queued message once the running summary ended, and during a reply once its current step ended,
- * so that its work is kept. A reply that waits for the user's answers stops right away instead.
- */
+/** Sends a queued message right away, into the running reply if it takes it, or else stopping the reply or summary. */
 export async function sendQueuedNow(open: OpenChat, messageId: string) {
-  await open.compaction.when((controller) => controller === undefined);
-
   const { chat } = open;
-  const queued = chat.experimental_queuedMessages;
-  const message = queued.find((entry) => entry.id === messageId);
+  const message = chat.experimental_queuedMessages.find((queued) => queued.id === messageId);
 
-  if (message === undefined || !isReplying(chat.status) || awaitsAnswers(chat.messages.at(-1))) {
-    await chat.experimental_sendQueuedMessageNow(messageId);
+  if (message !== undefined && isReplying(chat.status) && (await open.steer(message))) {
+    chat.experimental_removeQueuedMessage(messageId);
     return;
   }
 
-  // Queues the message again in front of the others, which the chat sends once the reply ended,
-  // and ends the reply after its current step, see ChatContext.interrupted.
-  for (const entry of queued) {
-    chat.experimental_removeQueuedMessage(entry.id);
-  }
-
-  for (const entry of [message, ...queued.filter((other) => other !== message)]) {
-    void chat.sendMessage(entry);
-  }
-
-  open.interrupt.set(messageId);
+  open.compaction.get()?.abort();
+  await chat.experimental_sendQueuedMessageNow(messageId);
 }
 
 /** The open chat of the id, or a new one of the loaded chat. */
@@ -224,63 +220,52 @@ export function openChat(
     return existing;
   }
 
+  const { transport, steer } = createTransport(() => chatContext(open));
   const open: OpenChat = Object.freeze({
     session,
     settings: createStore(loaded.settings),
     compaction: createStore<AbortController | undefined>(undefined),
-    paused: createStore(false),
-    interrupt: createStore<string | undefined>(undefined),
     views: createStore(0),
-    save: temporary
-      ? undefined
-      : threadSaver(id, loaded, (forkId) => {
-          toast.add({
-            title: t(($) => $.chat.changedElsewhere),
-            description: t(($) => $.chat.changedElsewhereHint),
-          });
-
-          // a chat in the background continues in the fork without leaving the shown one
-          if (open.views.get() > 0) {
-            openThread(forkId);
-          }
-        }),
+    save: temporary ? undefined : threadSaver(id, loaded, () => void forkChanged(open)),
+    steer,
     chat: new Chat<ChatMessage>({
       id,
       messages: loaded.messages,
       messageMetadataSchema: metadataSchema,
-      transport: createTransport(
-        () => chatContext(open),
-        () => open.paused.set(false),
-      ),
+      transport,
       // messages sent during a reply wait until it is done
       experimental_queue: true,
-      // Resumes the agent once every pending tool call has been approved or denied,
+      // Resumes the agent once the user responded to every pending approval or question,
       // and summarizes a reply that filled the context, which then continues if the full context stopped it.
       // Queued messages wait for this, so they follow the summary.
       sendAutomaticallyWhen: async ({ messages }) => {
-        if (lastAssistantMessageIsCompleteWithApprovalResponses({ messages })) {
-          return true;
+        let continues =
+          lastAssistantMessageIsCompleteWithApprovalResponses({ messages }) ||
+          questionsAnswered({ messages });
+
+        if (!continues && needsCompaction(messages, currentSettings(open))) {
+          await compact(open);
+          // a reply that the full context stopped continues from the summary, unless queued messages follow
+          continues =
+            open.chat.experimental_queuedMessages.length === 0 &&
+            resumesAfterSummary(open.chat.messages, currentSettings(open));
         }
 
-        if (!needsCompaction(messages, currentSettings(open))) {
-          return false;
+        // a reply that continues keeps the chat open until it ended
+        if (!continues) {
+          closeIfUnused(open);
         }
 
-        await compactChat(open);
-        // a reply that the full context stopped continues from the summary, unless queued messages follow
-        return (
-          open.chat.experimental_queuedMessages.length === 0 &&
-          resumesAfterSummary(open.chat.messages, currentSettings(open))
-        );
+        return continues;
       },
       // also called after errors and aborts, so partial responses are kept
-      onFinish: ({ messages, isAbort, isError }) => {
-        // the queue waits for the next message, like the SDK's
-        open.paused.set(isAbort || isError);
-        open.interrupt.set(undefined);
-        // only the reply that just ended can hold unfinished tool calls
+      onFinish: ({ messages, isAbort, isError, finishReason }) => {
+        // replies that the SDK neither continues nor follows with queued messages, see sendAutomaticallyWhen
+        const stopped = isAbort || isError || finishReason === "interrupted";
+        // only such a reply leaves unfinished tool calls, while those of others wait for the user
         const last = messages.at(-1);
-        const next = last === undefined ? messages : messages.with(-1, settleToolCalls(last));
+        const next =
+          stopped && last !== undefined ? messages.with(-1, settleToolCalls(last)) : messages;
 
         if (next.at(-1) !== last) {
           open.chat.messages = next;
@@ -288,8 +273,7 @@ export function openChat(
 
         persistChat(open, next);
 
-        // the chat stays open for the summary that follows, see sendAutomaticallyWhen
-        if (isAbort || isError || !needsCompaction(next, currentSettings(open))) {
+        if (stopped) {
           closeIfUnused(open);
         }
       },

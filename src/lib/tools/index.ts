@@ -4,7 +4,7 @@ import { type ServerErrorHandler, serverTools } from "@/lib/mcp";
 import type { ResolvedSettings, Settings } from "@/lib/settings";
 import { skillInstructions } from "@/lib/skills";
 import { createAgentTools, type RunAgent } from "@/lib/tools/agents";
-import { askTools } from "@/lib/tools/ask";
+import { createAskTools } from "@/lib/tools/ask";
 import { createChatTools } from "@/lib/tools/chats";
 import { fileTools } from "@/lib/tools/files";
 import { createPythonTools, preloadPython } from "@/lib/tools/python";
@@ -20,6 +20,7 @@ export function preloadTools(settings: Settings) {
 /**
  * Collects the enabled tools, the names of those that run without approval,
  * and the instructions of the skills and servers. Agents start with runAgent, see createAgentTools.
+ * Agents themselves get none, so their tools fail where they would start agents or need the user.
  */
 export async function createTools(
   settings: ResolvedSettings,
@@ -35,7 +36,7 @@ export async function createTools(
   // Built-in tools only read or touch the app's own browser storage, so they always run.
   const builtIn: ToolSet = {
     ...todoTools,
-    ...askTools,
+    ...createAskTools(agent),
     ...(settings.fileTools ? fileTools : {}),
     ...(settings.chatTools ? createChatTools(threadId) : {}),
     ...(settings.pythonTool

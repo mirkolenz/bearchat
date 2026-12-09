@@ -10,6 +10,7 @@ import {
   deriveTitle,
   isCheckpoint,
   messageText,
+  turns,
 } from "@/lib/chat";
 import { dataURL } from "@/lib/convert";
 import { db, type MessageRow, type Thread } from "@/lib/db";
@@ -258,10 +259,12 @@ export interface Transcript {
 
 /** The text of a chat's messages without their attachments, skipping summaries and messages without text. */
 function toTranscript(thread: Thread, rows: MessageRow[]): Transcript {
-  const messages = rows.flatMap((row) => {
-    const text = isCheckpoint(row) ? "" : messageText(row);
-    return text ? [{ role: row.role, text }] : [];
-  });
+  const messages = rows.flatMap((row) =>
+    (isCheckpoint(row) ? [] : turns(row)).flatMap((turn) => {
+      const text = messageText(turn);
+      return text ? [{ role: turn.role, text }] : [];
+    }),
+  );
   return { thread, messages };
 }
 
@@ -311,30 +314,31 @@ export function saveThread(id: string, settings: ChatSettings, messages: readonl
 /**
  * Saves the loaded chat whenever it changed, writing only the messages that changed since the last save.
  * The first save creates the chat, later ones only update it, so that a chat deleted meanwhile stays deleted.
- * If another tab saved the chat meanwhile, this tab continues in a fork, which is passed to onFork,
- * so that neither tab discards the replies of the other.
+ * If another tab saved the chat meanwhile, saving ends and onConflict is called,
+ * so that this tab never discards the replies of the other.
  * Saves of a chat run one at a time, also across tabs, so a slow save never overwrites a later one.
  */
-export function threadSaver(id: string, loaded: LoadedThread, onFork: (id: string) => void) {
-  let target = id;
+export function threadSaver(id: string, loaded: LoadedThread, onConflict: () => void) {
   // Only advances once a save is committed, so a failed save is repeated by the next one.
   // The messages are unknown if some were skipped, since their positions are still taken.
-  let base: Base = {
+  // Undefined after a conflict.
+  let base: Base | undefined = {
     revision: loaded.revision,
     messages: loaded.skipped === 0 ? loaded.messages : undefined,
   };
 
   return (settings: ChatSettings, messages: readonly ChatMessage[]) =>
     exclusive(`thread:${id}`, async () => {
-      let result = await writeChat(target, settings, messages, base);
-
-      if (result === "changed") {
-        target = crypto.randomUUID();
-        result = await saveThread(target, settings, messages);
-        onFork(target);
+      if (base === undefined) {
+        return;
       }
 
-      if (typeof result === "number") {
+      const result = await writeChat(id, settings, messages, base);
+
+      if (result === "changed") {
+        base = undefined;
+        onConflict();
+      } else if (typeof result === "number") {
         base = { revision: result, messages };
       }
     });

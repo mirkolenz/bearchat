@@ -89,7 +89,8 @@ export const en = {
     skipped_one: "{{count}} message of this chat could not be loaded",
     skipped_other: "{{count}} messages of this chat could not be loaded",
     changedElsewhere: "This chat was changed in another tab",
-    changedElsewhereHint: "This tab continues in a copy, so that the replies of both are kept.",
+    changedElsewhereHint:
+      "This tab's version was saved as a copy, so that the replies of both are kept.",
     busy: "Wait for the reply to finish",
     temporaryHint: "This chat is not saved.",
     start: "Start chatting with {{model}}.",
@@ -186,7 +187,6 @@ export const en = {
     summarize: "Summarize conversation",
     queued: "Queued messages",
     sendNow: "Send now",
-    afterStep: "after this step",
     unqueue: "Remove from queue",
   },
   options: {

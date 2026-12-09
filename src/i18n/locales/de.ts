@@ -92,7 +92,7 @@ export const de: Translations = {
     skipped_other: "{{count}} Nachrichten dieses Chats konnten nicht geladen werden",
     changedElsewhere: "Dieser Chat wurde in einem anderen Tab geändert",
     changedElsewhereHint:
-      "Dieser Tab wird in einer Kopie fortgesetzt, damit die Antworten beider Tabs erhalten bleiben.",
+      "Die Fassung dieses Tabs wurde als Kopie gespeichert, damit die Antworten beider Tabs erhalten bleiben.",
     busy: "Warten Sie, bis die Antwort fertig ist",
     temporaryHint: "Dieser Chat wird nicht gespeichert.",
     start: "Beginnen Sie einen Chat mit {{model}}.",
@@ -189,7 +189,6 @@ export const de: Translations = {
     summarize: "Unterhaltung zusammenfassen",
     queued: "Wartende Nachrichten",
     sendNow: "Jetzt senden",
-    afterStep: "nach diesem Schritt",
     unqueue: "Aus der Warteschlange entfernen",
   },
   options: {

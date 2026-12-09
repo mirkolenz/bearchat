@@ -26,8 +26,8 @@ const finishReasons = [
   "other",
 ] as const;
 
-// why the agent's loop ended, see StoppedBy of the AI SDK, or a message that the user sent right away
-const stopCauses = ["model", "stop-condition", "tool-without-execute", "approval", "user"] as const;
+// why the agent's loop ended, see StoppedBy of the AI SDK
+const stopCauses = ["model", "stop-condition", "tool-without-execute", "approval"] as const;
 
 const timestamp = z.int().nonnegative().describe("Milliseconds since the Unix epoch");
 const tokens = z.int().nonnegative();

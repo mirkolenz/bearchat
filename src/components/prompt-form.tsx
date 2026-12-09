@@ -65,7 +65,8 @@ interface PromptFormProps {
   // tokens of the last exchange, compared against the model's context length
   contextUsed?: number;
   onSettingsChange: (patch: Partial<Settings>) => void;
-  onSubmit: (text: string, files: FileUIPart[]) => void;
+  // sends or queues the draft, undefined while the draft cannot be sent
+  onSubmit?: (text: string, files: FileUIPart[]) => void;
   // messages of an MCP prompt that precede the user's own turn
   onInsertMessages: (messages: PromptMessages) => void;
   // summarizes the conversation, undefined if there is nothing to summarize
@@ -162,7 +163,7 @@ export function PromptForm({
     event.preventDefault();
 
     // while busy, the message is queued until the reply ends
-    if (!hasDraft) {
+    if (!hasDraft || onSubmit === undefined) {
       return;
     }
 
@@ -399,6 +400,7 @@ export function PromptForm({
               className="shrink-0"
               aria-label={t(($) => $.common.send)}
               type="submit"
+              disabled={onSubmit === undefined}
             >
               <ArrowUpIcon />
             </InputGroupButton>

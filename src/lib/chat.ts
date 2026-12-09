@@ -3,7 +3,9 @@ import {
   type ChatTransport,
   convertToModelMessages,
   createAgentUIStream,
+  experimental_createSteering,
   type Experimental_DownloadFunction,
+  type Experimental_Steering,
   type FileUIPart,
   getToolName,
   isFileUIPart,
@@ -12,6 +14,7 @@ import {
   isStepCount,
   isToolUIPart,
   readUIMessageStream,
+  type Experimental_SteeringMessageUIPart as SteeringMessageUIPart,
   ToolLoopAgent,
   type UIMessage,
   type TextUIPart,
@@ -29,7 +32,6 @@ import { type ServerErrorHandler, toolServer } from "@/lib/mcp";
 import type { ResolvedSettings } from "@/lib/settings";
 import { createTools } from "@/lib/tools";
 import { agentReply, type RunAgent, subagentPrompt } from "@/lib/tools/agents";
-import { askToolName } from "@/lib/tools/ask";
 import type { ToolPart } from "@/lib/tools/calls";
 import { limitToolResults } from "@/lib/tools/limits";
 import { errorMessage, memoize, now, sampled } from "@/lib/utils";
@@ -71,6 +73,17 @@ function mapToolCalls(
     : { ...message, parts };
 }
 
+function deny(
+  part: Extract<ToolPart, { state: "approval-requested" | "approval-responded" }>,
+  reason: string,
+): ToolPart {
+  return {
+    ...part,
+    state: "output-denied",
+    approval: { ...part.approval, approved: false, reason },
+  };
+}
+
 /** Denies the approved tool calls that have not run yet and that select picks. */
 export function denyApprovals(
   message: ChatMessage,
@@ -78,17 +91,14 @@ export function denyApprovals(
   select: (part: ToolPart) => boolean,
 ): ChatMessage {
   return mapToolCalls(message, (part) =>
-    part.state === "approval-responded" && select(part)
-      ? {
-          ...part,
-          state: "output-denied",
-          approval: { ...part.approval, approved: false, reason },
-        }
-      : part,
+    part.state === "approval-responded" && select(part) ? deny(part, reason) : part,
   );
 }
 
-/** Ends the tool calls that a stopped or failed reply left unfinished, which the next request could not continue otherwise. */
+/**
+ * Ends the tool calls that a stopped or failed reply left unfinished, or that the user did not respond to,
+ * which the next request could not continue otherwise.
+ */
 export function settleToolCalls(message: ChatMessage): ChatMessage {
   return mapToolCalls(message, (part) => {
     switch (part.state) {
@@ -99,8 +109,11 @@ export function settleToolCalls(message: ChatMessage): ChatMessage {
         return {
           ...part,
           state: "output-error",
-          errorText: "The reply stopped before the tool finished",
+          errorText:
+            "The call ended without a result, since the reply stopped or the user moved on",
         };
+      case "approval-requested":
+        return deny(part, "The user did not respond");
       // tools such as agents yield preliminary outputs that hold as results if the reply stops
       case "output-available":
         return part.preliminary === true ? { ...part, preliminary: false } : part;
@@ -110,14 +123,16 @@ export function settleToolCalls(message: ChatMessage): ChatMessage {
   });
 }
 
-/** Whether the tool calls of a reply that ended wait for approvals. */
-export function awaitsApproval(message: ChatMessage | undefined): boolean {
+/** Whether the tool calls of a reply that ended wait for the user, for approvals or answers. */
+export function awaitsUser(message: ChatMessage | undefined): boolean {
   return (
     message?.role === "assistant" &&
     message.parts.some(
       (part) =>
         isToolUIPart(part) &&
-        (part.state === "approval-requested" || part.state === "approval-responded"),
+        (part.state === "approval-requested" ||
+          part.state === "approval-responded" ||
+          part.state === "input-available"),
     )
   );
 }
@@ -190,7 +205,7 @@ export function needsCompaction(
   return (
     reply?.role === "assistant" &&
     // the reply waits for the user, which a summary after it would cut off
-    !awaitsApproval(reply) &&
+    !awaitsUser(reply) &&
     isContextFull(reply.metadata?.contextTokens, settings.contextLength)
   );
 }
@@ -217,18 +232,6 @@ export function resumesAfterSummary(
     reply?.role === "assistant" &&
     stopReason(reply, settings.contextLength) === "contextFull" &&
     summaries <= maxResumes
-  );
-}
-
-/** Whether a reply waits for the answers to its questions, also those of its agents. */
-export function awaitsAnswers(message: ChatMessage | undefined): boolean {
-  return (
-    message?.parts.some(
-      (part) =>
-        isToolUIPart(part) &&
-        ((getToolName(part) === askToolName && part.state === "input-available") ||
-          awaitsAnswers(agentReply(part))),
-    ) ?? false
   );
 }
 
@@ -259,8 +262,6 @@ export interface ChatContext {
   settings: ResolvedSettings;
   threadId: string;
   onServerError: ServerErrorHandler;
-  // whether a message waits to be sent right away, which ends the reply and its agents after their current step
-  interrupted: () => boolean;
 }
 
 /**
@@ -376,7 +377,6 @@ async function createAgent(context: ChatContext, mode: AgentMode, subagent = fal
             isStepCount(maxSteps),
             // ends the loop between steps, so that the conversation is summarized before it overflows
             ({ steps }) => isContextFull(steps.at(-1)?.usage.totalTokens, settings.contextLength),
-            context.interrupted,
           ],
     experimental_download: blobDownloader(),
     toolApproval: ({ toolCall }) =>
@@ -418,19 +418,19 @@ function agentRunner(context: ChatContext): RunAgent {
 function prepareRequest(context: ChatContext, mode: AgentMode, messages: readonly ChatMessage[]) {
   return Promise.all([
     createAgent(context, mode),
-    Promise.all(sinceCheckpoint(messages).map(modelMessage)),
+    // such as questions that the user skipped, which the model cannot continue from otherwise
+    Promise.all(sinceCheckpoint(messages).map((message) => modelMessage(settleToolCalls(message)))),
   ]);
 }
 
-/** Builds the agent per request, so it always uses the current settings and tools. */
-export function createTransport(
-  context: () => ChatContext,
-  // called when a request starts
-  onRequest: () => void,
-): ChatTransport<ChatMessage> {
-  return {
+/**
+ * Builds the agent per request, so it always uses the current settings and tools.
+ * Steering adds a message to the running reply after its current step, which holds it as a steering-message part.
+ */
+export function createTransport(context: () => ChatContext) {
+  let steering: Experimental_Steering | undefined;
+  const transport: ChatTransport<ChatMessage> = {
     sendMessages: async ({ messages: sent, body, abortSignal }) => {
-      onRequest();
       const current = context();
       const continues = requestSchema.safeParse(body).success && sent.at(-1)?.role === "assistant";
       const [agent, prepared] = await prepareRequest(
@@ -447,10 +447,12 @@ export function createTransport(
         }),
       );
       let waiting = true;
+      steering = experimental_createSteering();
       return createAgentUIStream({
         agent,
         uiMessages: messages,
         abortSignal,
+        experimental_steering: steering,
         onError: encodeError,
         messageMetadata: ({ part }) => {
           switch (part.type) {
@@ -473,11 +475,7 @@ export function createTransport(
                 inputTokens: part.totalUsage.inputTokens,
                 outputTokens: part.totalUsage.outputTokens,
                 finishReason: part.finishReason,
-                // the stop condition of a message sent right away, which is no reason to show
-                stoppedBy:
-                  part.stoppedBy === "stop-condition" && current.interrupted()
-                    ? "user"
-                    : part.stoppedBy,
+                stoppedBy: part.stoppedBy,
               };
             default:
               return undefined;
@@ -487,6 +485,13 @@ export function createTransport(
     },
     reconnectToStream: async () => null,
   };
+  /** Steers the reply with the text of a message without attachments, resolving whether it was delivered. */
+  const steer = async (message: ChatMessage) =>
+    !message.parts.some(isFileUIPart) &&
+    // interrupts a model call that has not answered yet, which then answers with the message
+    (await steering?.steer(messageText(message), { id: message.id, interrupt: true }))?.type ===
+      "delivered";
+  return { transport, steer };
 }
 
 const summaryInstruction = [
@@ -544,9 +549,34 @@ export function deriveTitle(messages: readonly ChatMessage[]): string {
   return text.length > 60 ? `${text.slice(0, 60)}…` : text || t(($) => $.common.newChat);
 }
 
+/** A message that the user steered into a reply, see createTransport. */
+export function steeredMessage({ id, parts }: SteeringMessageUIPart): ChatMessage {
+  return { id, role: "user", parts };
+}
+
+/** Splits a reply at the messages that the user steered into it, into the turns of the conversation. */
+export function turns(message: ChatMessage): ChatMessage[] {
+  if (!message.parts.some((part) => part.type === "steering-message")) {
+    return [message];
+  }
+
+  const result: ChatMessage[] = [{ ...message, parts: [] }];
+
+  for (const part of message.parts) {
+    if (part.type === "steering-message") {
+      result.push(steeredMessage(part), { ...message, parts: [] });
+    } else {
+      result.at(-1)?.parts.push(part);
+    }
+  }
+
+  return result;
+}
+
 export function toMarkdown(messages: ChatMessage[]): string {
   return messages
     .filter((message) => !isCheckpoint(message))
+    .flatMap(turns)
     .map((message) => {
       const author =
         message.role === "user"

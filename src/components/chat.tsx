@@ -7,17 +7,18 @@ import {
   Action,
   ChatMessageView,
   CopyButton,
+  type Responses,
   TodoItems,
   todoProgress,
 } from "@/components/chat-message";
 import { Logo } from "@/components/logo";
 import {
   compactChat,
+  forkChat,
   isBusy,
   openChat,
   persistChat,
   renderInterval,
-  sendChatMessage,
   sendQueuedNow,
   showChat,
   stopChat,
@@ -47,7 +48,7 @@ import { TraceLine, TraceTitle } from "@/components/ui/trace";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { t } from "@/i18n";
 import {
-  awaitsApproval,
+  awaitsUser,
   type ChatMessage,
   continueRequest,
   isCheckpoint,
@@ -61,7 +62,8 @@ import { type PromptMessages, serverTools } from "@/lib/mcp";
 import { openThread, type Route } from "@/lib/route";
 import { chatSettingsSchema } from "@/lib/schemas";
 import { type Settings, updateUserSettings, useChatSettings } from "@/lib/settings";
-import { type LoadedThread, saveThread, updateThread } from "@/lib/threads";
+import { type LoadedThread, updateThread } from "@/lib/threads";
+import { askToolName } from "@/lib/tools/ask";
 import { currentTodos, type Todo } from "@/lib/tools/todo";
 import { now } from "@/lib/utils";
 
@@ -84,7 +86,6 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
   const [open] = useState(() => openChat(id, temporary, initial, session));
   useEffect(() => showChat(open), [open]);
   const settings = useChatSettings(open.settings.useValue(), session.models);
-  const snapshot = chatSettingsSchema.parse(settings);
 
   // Connects to the MCP servers before the first message, whose request reports the servers that cannot be reached.
   useEffect(() => {
@@ -98,24 +99,17 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
     regenerate,
     status,
     error,
-    addToolApprovalResponse,
     experimental_queuedMessages: queued,
     experimental_removeQueuedMessage: unqueue,
   } = useChat({ chat: open.chat, throttle: renderInterval });
   const summarizing = open.compaction.useValue() !== undefined;
-  const busy = isBusy({
-    status,
-    summarizing,
-    queued: queued.length,
-    paused: open.paused.useValue(),
-  });
+  const busy = isBusy(status, summarizing);
   // a checkpoint replaces the history, whose size is known again after the next reply
   const contextUsed = messages.findLast(
     (message) => message.role === "assistant" || isCheckpoint(message),
   )?.metadata?.contextTokens;
   const last = messages.at(-1);
   const todos = currentTodos(messages);
-  const interrupt = open.interrupt.useValue();
 
   // Changes apply to the user settings, and chat-scoped keys are also stored with the chat.
   const changeSettings = (patch: Partial<Settings>) => {
@@ -150,15 +144,15 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
     (messageId: string, text: string, files: FileUIPart[]) =>
       void sendMessage({ text, files, messageId, metadata: { createdAt: now() } }),
   );
-  const approve = useStableCallback(
-    (approvalId: string, approved: boolean) =>
-      void addToolApprovalResponse({ id: approvalId, approved }),
-  );
+  const [responses] = useState<Responses>(() => ({
+    onApprove: (id, approved) => void open.chat.addToolApprovalResponse({ id, approved }),
+    onAnswer: (toolCallId, output) =>
+      void open.chat.addToolOutput({ tool: askToolName, toolCallId, output }),
+  }));
 
   const fork = useStableCallback((messageId: string) => {
-    const forkId = crypto.randomUUID();
     const end = messages.findIndex((message) => message.id === messageId) + 1;
-    void saveThread(forkId, snapshot, messages.slice(0, end)).then(() => openThread(forkId));
+    void forkChat(open, messages.slice(0, end)).then(openThread);
   });
 
   const remove = useStableCallback((messageId: string) =>
@@ -223,7 +217,7 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
                     onEdit={edit}
                     onFork={fork}
                     onDelete={remove}
-                    onApprove={approve}
+                    responses={responses}
                   />
                 </MessageScrollerItem>
               ))}
@@ -236,7 +230,9 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
                   </TraceLine>
                 </MessageScrollerItem>
               )}
-              {error && <RequestError error={error} onRetry={() => void regenerate()} />}
+              {error && (
+                <RequestError error={error} onRetry={busy ? undefined : () => void regenerate()} />
+              )}
             </MessageScrollerContent>
           </MessageScrollerViewport>
           <MessageScrollerButton aria-label={t(($) => $.app.scrollToEnd)} />
@@ -246,7 +242,6 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
       {queued.length > 0 && (
         <QueuedMessages
           messages={queued}
-          interrupt={interrupt}
           onSendNow={(messageId) => void sendQueuedNow(open, messageId)}
           onRemove={unqueue}
         />
@@ -257,11 +252,14 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
         settings={settings}
         contextUsed={contextUsed}
         onSettingsChange={changeSettings}
-        onSubmit={(text, files) => void sendChatMessage(open, userMessage(text, files))}
+        // a summary would miss messages sent meanwhile, so the composer keeps them until it ended
+        onSubmit={
+          summarizing ? undefined : (text, files) => void sendMessage(userMessage(text, files))
+        }
         onInsertMessages={insert}
         // a summary would cut off the tool calls that wait for approval
         onCompact={
-          last === undefined || isCheckpoint(last) || awaitsApproval(last)
+          last === undefined || isCheckpoint(last) || awaitsUser(last)
             ? undefined
             : () => void compactChat(open)
         }
@@ -296,14 +294,12 @@ function PinnedTodos({ todos }: { todos: Todo[] }) {
 
 interface QueuedMessagesProps {
   messages: ChatMessage[];
-  // the message that is sent once the running step ends
-  interrupt: string | undefined;
   onSendNow: (messageId: string) => void;
   onRemove: (messageId: string) => void;
 }
 
 /** The messages that wait for the reply to end, which may send them right away. */
-function QueuedMessages({ messages, interrupt, onSendNow, onRemove }: QueuedMessagesProps) {
+function QueuedMessages({ messages, onSendNow, onRemove }: QueuedMessagesProps) {
   return (
     <ul
       aria-label={t(($) => $.composer.queued)}
@@ -321,13 +317,9 @@ function QueuedMessages({ messages, interrupt, onSendNow, onRemove }: QueuedMess
             </ItemDescription>
           </ItemContent>
           <ItemActions className="gap-1">
-            {message.id === interrupt ? (
-              <ItemDescription>{t(($) => $.composer.afterStep)}</ItemDescription>
-            ) : (
-              <Action label={t(($) => $.composer.sendNow)} onClick={() => onSendNow(message.id)}>
-                <ArrowUpIcon />
-              </Action>
-            )}
+            <Action label={t(($) => $.composer.sendNow)} onClick={() => onSendNow(message.id)}>
+              <ArrowUpIcon />
+            </Action>
             <Action label={t(($) => $.composer.unqueue)} onClick={() => onRemove(message.id)}>
               <XIcon />
             </Action>
@@ -338,7 +330,7 @@ function QueuedMessages({ messages, interrupt, onSendNow, onRemove }: QueuedMess
   );
 }
 
-function RequestError({ error, onRetry }: { error: Error; onRetry: () => void }) {
+function RequestError({ error, onRetry }: { error: Error; onRetry?: () => void }) {
   const { title, message, details } = errorReport(error);
 
   return (
@@ -363,7 +355,7 @@ function RequestError({ error, onRetry }: { error: Error; onRetry: () => void })
         </Collapsible>
       </AlertDescription>
       <AlertAction>
-        <Button size="sm" variant="outline" onClick={onRetry}>
+        <Button size="sm" variant="outline" disabled={onRetry === undefined} onClick={onRetry}>
           {t(($) => $.common.retry)}
         </Button>
       </AlertAction>
