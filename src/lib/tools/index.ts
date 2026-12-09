@@ -27,6 +27,7 @@ export async function createTools(
   onServerError: ServerErrorHandler,
   runAgent: RunAgent | undefined,
 ) {
+  const agent = runAgent === undefined;
   const [servers, skills] = await Promise.all([
     serverTools(settings, onServerError),
     skillInstructions(settings),
@@ -37,7 +38,9 @@ export async function createTools(
     ...askTools,
     ...(settings.fileTools ? fileTools : {}),
     ...(settings.chatTools ? createChatTools(threadId) : {}),
-    ...(settings.pythonTool ? createPythonTools(settings.fileTools, threadId) : {}),
+    ...(settings.pythonTool
+      ? createPythonTools(settings.fileTools, agent ? undefined : threadId)
+      : {}),
     ...(settings.agentTools ? createAgentTools(runAgent, settings.reasoningLevels) : {}),
   };
 

@@ -20,16 +20,20 @@ const loadMonty = lazy(() => import("@pydantic/monty/wasm"));
 // Runs of one chat take turns, so a few workers serve the rare parallel runs of different chats.
 const montyPool = lazy(async () => (await loadMonty()).Monty.create({ maxProcesses: 2 }));
 
-// The globals of each chat, dumped after every run, so that a chat holds a worker only while it runs.
-const chatStates = new Map<string, Uint8Array>();
-// the runs of a chat take turns, so that each one starts from the globals of the one before
-const chatLock = (threadId: string) => `python:${threadId}`;
+/**
+ * The globals that runs share, dumped after every run, so that they hold a worker only while they run.
+ * The runs take turns under the lock, so that each one starts from the globals of the one before.
+ */
+class PythonGlobals {
+  state?: Uint8Array;
+  readonly lock = `python:${crypto.randomUUID()}`;
+}
 
-/** Discards the Python globals of a deleted chat, after a run that is still going stores them. */
+const chatGlobals = new Map<string, PythonGlobals>();
+
+/** Discards the Python globals of a deleted chat. */
 export function forgetPythonState(threadId: string) {
-  void exclusive(chatLock(threadId), async () => {
-    chatStates.delete(threadId);
-  });
+  chatGlobals.delete(threadId);
 }
 
 type FileCall = (
@@ -144,15 +148,15 @@ const pythonValue = (_key: string, value: unknown): unknown => {
 };
 
 /**
- * Runs code with the chat's globals, taking turns with the other runs of the chat so that none misses theirs.
+ * Runs code with the globals, taking turns with the other runs that share them so that none misses theirs.
  * Returns the printed output, followed by the value of the last expression as JSON or the traceback.
  */
 function runPython(
-  threadId: string,
+  globals: PythonGlobals,
   fileCalls: ReadonlyMap<string, FileCall>,
   source: () => string | Promise<string>,
 ): Promise<string> {
-  return exclusive(chatLock(threadId), async () => {
+  return exclusive(globals.lock, async () => {
     const { CollectString, MontyError, NOT_HANDLED } = await loadMonty();
     // Type checking is left off, since it cannot resolve the imports of the browser's Python files.
     const session = await (
@@ -166,10 +170,8 @@ function runPython(
     let ending: string;
 
     try {
-      const state = chatStates.get(threadId);
-
-      if (state !== undefined) {
-        await session.loadSession(state);
+      if (globals.state !== undefined) {
+        await session.loadSession(globals.state);
       }
 
       const result = await session.feedRun(await source(), {
@@ -187,7 +189,9 @@ function runPython(
     } finally {
       // keeps the globals assigned before an exception, while a crashed worker keeps those of the last run
       await session.dump().then(
-        (state) => chatStates.set(threadId, state),
+        (state) => {
+          globals.state = state;
+        },
         () => undefined,
       );
       await session.close();
@@ -200,7 +204,16 @@ function runPython(
 /** Starts loading Monty before the first run needs it, a failure is reported by that run. */
 export const preloadPython = () => void montyPool().catch(() => undefined);
 
-export function createPythonTools(files: boolean, threadId: string): ToolSet {
+/**
+ * The Python tools of a chat, whose runs share its globals.
+ * Agents pass no id, since they may run in parallel, so each one gets globals of its own.
+ */
+export function createPythonTools(files: boolean, threadId?: string): ToolSet {
+  const globals =
+    threadId === undefined
+      ? new PythonGlobals()
+      : chatGlobals.getOrInsertComputed(threadId, () => new PythonGlobals());
+
   // retries a failed preload of Monty before the model writes code
   preloadPython();
   const fileCalls = files ? pythonFileCalls : new Map<string, FileCall>();
@@ -221,7 +234,7 @@ export function createPythonTools(files: boolean, threadId: string): ToolSet {
           "and modules run once per chat and are not reloaded after changes."
         : "It has no files."),
     inputSchema: z.object({ code: z.string().describe("Python source code to run") }),
-    execute: ({ code }) => runPython(threadId, fileCalls, () => code),
+    execute: ({ code }) => runPython(globals, fileCalls, () => code),
   });
 
   if (!files) {
@@ -238,7 +251,7 @@ export function createPythonTools(files: boolean, threadId: string): ToolSet {
       inputSchema: z.object({
         path: z.string().describe("Path of the Python file, such as script.py or tools/script.py"),
       }),
-      execute: ({ path }) => runPython(threadId, fileCalls, () => readFile(path)),
+      execute: ({ path }) => runPython(globals, fileCalls, () => readFile(path)),
     }),
   };
 }
