@@ -128,6 +128,15 @@ export async function settleConcurrently<T, R>(
   return results;
 }
 
+/** Throws the reasons of the rejected results together, so that each failure is reported. */
+export function throwRejected(results: readonly PromiseSettledResult<unknown>[]) {
+  const errors = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
+
+  if (errors.length > 0) {
+    throw new AggregateError(errors, errors.map(errorMessage).join("\n"));
+  }
+}
+
 /** Decodes UTF-8 text, or returns undefined for binary data, which models cannot read as text. */
 export function decodeText(bytes: Uint8Array): string | undefined {
   try {

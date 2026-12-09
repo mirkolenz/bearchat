@@ -6,7 +6,14 @@ import { useEffect } from "react";
 
 import { imageFormat, isImageName, splitExtension } from "@/lib/convert";
 import { createStore } from "@/lib/store";
-import { decodeText, exclusive, memoize, namedError } from "@/lib/utils";
+import {
+  decodeText,
+  exclusive,
+  memoize,
+  namedError,
+  settleConcurrently,
+  throwRejected,
+} from "@/lib/utils";
 
 declare global {
   // part of the File System standard and shipped by all major browsers, but not yet in TypeScript's DOM types
@@ -473,18 +480,19 @@ export function addFolder(folder: string, name: string): Promise<string> {
 /**
  * Writes files and folders with paths relative to a folder, merging folders into existing ones.
  * A file whose name is taken, also by an earlier file of the same call, is numbered, such as report-2.md.
+ * An entry that fails, such as one inside a folder whose name a file takes, skips only itself and is reported at the end.
  */
 export function addEntries(folder: string, entries: readonly StoredEntry[]): Promise<void> {
   return change(async () => {
     // each folder is opened once, since uploads hold many files in few folders
     const open = memoize((path: string) => openFolder(pathNames(path), path, true));
-
-    for (const { path, file } of entries) {
+    // one at a time, so that numbering sees the earlier files
+    const results = await settleConcurrently(entries, 1, async ({ path, file }) => {
       const target = joinPath(folder, path);
 
       if (file === undefined) {
         await open(target);
-        continue;
+        return;
       }
 
       // the number keeps the extension
@@ -493,7 +501,8 @@ export function addEntries(folder: string, entries: readonly StoredEntry[]): Pro
       const parent = await open(targetFolder);
       const free = await freeName(parent, targetFolder, baseName(target));
       await writeTo(await parent.getFileHandle(free.name, { create: true }), file, "replace");
-    }
+    });
+    throwRejected(results);
   });
 }
 
