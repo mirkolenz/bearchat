@@ -34,7 +34,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { InputGroupButton } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
-import { toast } from "@/components/ui/toast";
+import { toastError } from "@/components/toaster";
 import { t } from "@/i18n";
 import { isTouchScreen } from "@/lib/pointer";
 import {
@@ -304,9 +304,7 @@ export function McpPicker<T>({
   // listed afresh on every opening, so the servers' current offers are shown
   useEffect(() => {
     if (open) {
-      list().then(setEntries, (error: unknown) =>
-        toast.add({ type: "error", title: label, description: errorMessage(error) }),
-      );
+      list().then(setEntries, (error: unknown) => toastError(label, error));
     }
   }, [open, label]);
 
@@ -314,7 +312,7 @@ export function McpPicker<T>({
     try {
       onPick(await entry.open({}));
     } catch (error) {
-      toast.add({ type: "error", title: entry.title, description: errorMessage(error) });
+      toastError(entry.title, error);
     }
   };
 

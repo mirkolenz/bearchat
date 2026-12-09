@@ -1,9 +1,9 @@
-import { toast } from "@/components/ui/toast";
+import { toastError } from "@/components/toaster";
 import { t } from "@/i18n";
 import { convertFile } from "@/lib/convert";
 import { isStoredFile, joinPath, parentPath, type StoredEntry } from "@/lib/files";
 import { extractArchive, isArchive, isJunk } from "@/lib/uploads";
-import { errorMessage, settleConcurrently } from "@/lib/utils";
+import { settleConcurrently } from "@/lib/utils";
 
 // Converting decodes full-size images, so that many photos at once would exhaust the memory.
 const concurrentConversions = 4;
@@ -20,11 +20,10 @@ async function settleReported<T, R>(
       return [result.value];
     }
 
-    toast.add({
-      type: "error",
-      title: t(($) => $.files.notAdded, { name: nameOf(items[index]) }),
-      description: errorMessage(result.reason),
-    });
+    toastError(
+      t(($) => $.files.notAdded, { name: nameOf(items[index]) }),
+      result.reason,
+    );
     return [];
   });
 }

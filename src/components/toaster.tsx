@@ -22,7 +22,7 @@ import {
   toast,
 } from "@/components/ui/toast";
 import { t } from "@/i18n";
-import { cn } from "@/lib/utils";
+import { cn, errorMessage } from "@/lib/utils";
 
 const icons: Record<string, { icon: LucideIcon; className?: string }> = {
   success: { icon: CircleCheckIcon },
@@ -41,6 +41,11 @@ const topStacking = cn(
   "data-starting-style:[transform:translateY(-150%)]",
   "[&[data-ending-style]:not([data-limited]):not([data-swipe-direction])]:[transform:translateY(-150%)]",
 );
+
+/** Shows a failure with the error's message. */
+export function toastError(title: string, error: unknown) {
+  toast.add({ type: "error", title, description: errorMessage(error) });
+}
 
 function ToastList() {
   const { toasts } = ToastPrimitive.useToastManager();

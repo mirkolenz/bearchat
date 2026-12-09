@@ -57,6 +57,10 @@ class FileError extends Error {
   }
 }
 
+/** The error for an entry of the other kind than expected. */
+const mismatchError = (expected: FileSystemHandleKind): OSErrorKind =>
+  expected === "file" ? "isADirectory" : "notADirectory";
+
 /** Awaits a step of the storage, raising the error of POSIX for its failure, where a mismatch is an entry of the other kind. */
 async function step<T>(path: string, task: Promise<T>, mismatch: OSErrorKind): Promise<T> {
   try {
@@ -480,7 +484,7 @@ export function addEntries(folder: string, entries: readonly StoredEntry[]): Pro
 export function deleteEntry(path: string, kind: FileSystemHandleKind): Promise<void> {
   return change(async () => {
     if ((await openEntry(path)).kind !== kind) {
-      throw new FileError(kind === "file" ? "isADirectory" : "notADirectory", path);
+      throw new FileError(mismatchError(kind), path);
     }
 
     await remove(path);
@@ -550,7 +554,7 @@ export function renameFile(
       }
 
       if (existing !== kind) {
-        throw new FileError(kind === "file" ? "isADirectory" : "notADirectory", target);
+        throw new FileError(mismatchError(kind), target);
       }
 
       // the move replaces a file, so it stays if the move fails, while removing a folder checks that it is empty

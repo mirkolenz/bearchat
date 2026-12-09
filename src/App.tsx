@@ -7,10 +7,9 @@ import { Thread } from "@/components/chat";
 import { Hint } from "@/components/hint";
 import { InputRequestDialog } from "@/components/input-request-dialog";
 import { Login } from "@/components/login";
-import { Toaster } from "@/components/toaster";
+import { Toaster, toastError } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
-import { toast } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { config } from "@/lib/config";
@@ -19,17 +18,15 @@ import { openThread, type Route, usePage } from "@/lib/route";
 import { useUserSettings } from "@/lib/settings";
 import { useThreads } from "@/lib/threads";
 import { preloadTools } from "@/lib/tools";
-import { errorMessage } from "@/lib/utils";
 import type { Startup } from "@/start";
 
 export function renderApp(container: HTMLElement, startup: Startup) {
   // Writes such as saving a chat run in the background, so their failures are reported here.
   window.addEventListener("unhandledrejection", (event) =>
-    toast.add({
-      type: "error",
-      title: t(($) => $.app.unexpectedError),
-      description: errorMessage(event.reason),
-    }),
+    toastError(
+      t(($) => $.app.unexpectedError),
+      event.reason,
+    ),
   );
   createRoot(container).render(
     <StrictMode>

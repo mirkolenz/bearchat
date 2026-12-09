@@ -1,6 +1,7 @@
 import { Chat } from "@ai-sdk/react";
 import { type ChatStatus, lastAssistantMessageIsCompleteWithApprovalResponses } from "ai";
 
+import { toastError } from "@/components/toaster";
 import { toast } from "@/components/ui/toast";
 import { t } from "@/i18n";
 import {
@@ -23,7 +24,6 @@ import { chatSettingsSchema, metadataSchema } from "@/lib/schemas";
 import { type ChatSettings, currentChatSettings, type ResolvedSettings } from "@/lib/settings";
 import { createStore, type Store } from "@/lib/store";
 import { type LoadedThread, threadSaver, watchDeletedThreads } from "@/lib/threads";
-import { errorMessage } from "@/lib/utils";
 
 /** A chat that is shown or still busy, so replies keep running while other chats are shown. */
 export interface OpenChat {
@@ -49,11 +49,10 @@ const openChats = new Map<string, OpenChat>();
 export const renderInterval = 50;
 
 const reportServerError: ServerErrorHandler = (server, error) =>
-  toast.add({
-    type: "error",
-    title: t(($) => $.chat.serverUnavailable, { server }),
-    description: errorMessage(error),
-  });
+  toastError(
+    t(($) => $.chat.serverUnavailable, { server }),
+    error,
+  );
 
 /** Reports a failure of a chat, which is named since it may run in the background. */
 function reportFailure(

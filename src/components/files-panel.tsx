@@ -35,6 +35,7 @@ import { DialogBody, DialogPanel } from "@/components/dialog-panel";
 import { Hint } from "@/components/hint";
 import { SelectableGroupLabel, type Selection } from "@/components/selection";
 import { SidebarItemMenu } from "@/components/sidebar-item-menu";
+import { toastError } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
@@ -57,7 +58,6 @@ import {
   SidebarMenuItem,
   SidebarMenuSkeleton,
 } from "@/components/ui/sidebar";
-import { toast } from "@/components/ui/toast";
 import { byteSize, dateTime, t } from "@/i18n";
 import { dataURL, imageFormat, isImageName, preloadConverter } from "@/lib/convert";
 import {
@@ -76,7 +76,7 @@ import {
   useFilePaths,
 } from "@/lib/files";
 import { carriesFiles, droppedEntries, selectedFiles } from "@/lib/uploads";
-import { cn, downloadFile, errorMessage } from "@/lib/utils";
+import { cn, downloadFile } from "@/lib/utils";
 
 // Items are identified by their paths, except the root, whose empty path headless-tree takes for no parent.
 const rootId = "/";
@@ -99,7 +99,10 @@ function fileTree(list: readonly StoredPath[]): FileTree {
 /** Runs a change of the files, reporting its failure. */
 function report(change: Promise<unknown>) {
   change.catch((error: unknown) =>
-    toast.add({ type: "error", title: t(($) => $.files.failed), description: errorMessage(error) }),
+    toastError(
+      t(($) => $.files.failed),
+      error,
+    ),
   );
 }
 
