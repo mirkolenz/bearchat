@@ -6,7 +6,7 @@ import { useEffect } from "react";
 
 import { imageFormat, isImageName, splitExtension } from "@/lib/convert";
 import { createStore } from "@/lib/store";
-import { decodeText, exclusive, namedError } from "@/lib/utils";
+import { decodeText, exclusive, memoize, namedError } from "@/lib/utils";
 
 declare global {
   // part of the File System standard and shipped by all major browsers, but not yet in TypeScript's DOM types
@@ -254,13 +254,16 @@ async function* walk(
   }
 }
 
+// a shared collator, since localeCompare resolves the locale on every comparison
+const byPath = new Intl.Collator().compare;
+
 /** The handles of the files and folders in a folder down to the depth, with paths from the root, sorted by path. */
 async function list(folder: string, depth: number) {
   const names = pathNames(folder);
   const entries = await Array.fromAsync(
     walk(await openFolder(names, folder), names.join("/"), depth),
   );
-  return entries.toSorted((a, b) => a.path.localeCompare(b.path));
+  return entries.toSorted((a, b) => byPath(a.path, b.path));
 }
 
 async function listKinds(folder: string, depth: number): Promise<StoredPath[]> {
@@ -288,7 +291,12 @@ export function listPaths(folder = "", depth = Infinity): Promise<StoredPath[]> 
 // The paths of all files, listed on first use and again after the changes of this and other tabs.
 const latestPaths = createStore<readonly StoredPath[] | undefined>(undefined);
 // counts the changes of this and other tabs, so that what derives from the files knows when to load again
-const revision = createStore(0);
+let revision = 0;
+// The revision that the interface follows, which catches up at most once per interval,
+// so that a burst of changes, such as a script writing many files, lists the files only once.
+const shownRevision = createStore(0);
+const updateInterval = 100;
+let update: ReturnType<typeof setTimeout> | undefined;
 // other tabs report their changes here, while a channel never receives its own messages
 const channel = new BroadcastChannel("bearchat:files");
 let listing: Promise<readonly StoredPath[]> | undefined;
@@ -311,20 +319,25 @@ function refresh(): Promise<readonly StoredPath[]> {
   return next;
 }
 
-/** Counts a change of this or another tab, listing the paths again once they are listed. */
+/** Counts a change of this or another tab, and soon after updates the interface and the listed paths. */
 function changed() {
-  revision.set(revision.get() + 1);
+  revision++;
+  update ??= setTimeout(() => {
+    update = undefined;
+    shownRevision.set(revision);
 
-  if (listing !== undefined) {
-    void refresh();
-  }
+    if (listing !== undefined) {
+      void refresh();
+    }
+  }, updateInterval);
 }
 
 channel.addEventListener("message", changed);
 
 /** The number of changes of the files so far, which changes after every change of this and other tabs. */
-export const fileRevision = revision.get;
-export const useFileRevision = revision.useValue;
+export const fileRevision = (): number => revision;
+/** The revision for the interface, see shownRevision. */
+export const useFileRevision = shownRevision.useValue;
 
 /** The paths of all files, undefined until they are listed, which starts on first use and follows every change. */
 export function useFilePaths(): readonly StoredPath[] | undefined {
@@ -434,26 +447,25 @@ export function createFolder(
   });
 }
 
-/** Opens a folder for a new entry, creating it with its parents, and a name in it that no entry has. */
-async function freeName(path: string) {
-  const folder = parentPath(path);
-  const parent = await openFolder(pathNames(folder), path, true);
-  const [stem, extension] = splitExtension(baseName(path));
-  let name = baseName(path);
+/** A name in the folder that no entry has, with the path of the entry. */
+async function freeName(parent: FileSystemDirectoryHandle, folder: string, wanted: string) {
+  const [stem, extension] = splitExtension(wanted);
+  let name = wanted;
 
   // numbering the stem if the name is taken, such as report-2.md
   for (let number = 2; (await child(parent, name)) !== undefined; number++) {
     name = `${stem}-${number}${extension}`;
   }
 
-  return { parent, name, path: joinPath(folder, name) };
+  return { name, path: joinPath(folder, name) };
 }
 
 /** Creates a new folder in a folder, numbering its name if it is taken, and returns its path. */
 export function addFolder(folder: string, name: string): Promise<string> {
   return change(async () => {
-    const free = await freeName(joinPath(folder, name));
-    await free.parent.getDirectoryHandle(free.name, { create: true });
+    const parent = await openFolder(pathNames(folder), folder, true);
+    const free = await freeName(parent, folder, name);
+    await parent.getDirectoryHandle(free.name, { create: true });
     return free.path;
   });
 }
@@ -464,18 +476,23 @@ export function addFolder(folder: string, name: string): Promise<string> {
  */
 export function addEntries(folder: string, entries: readonly StoredEntry[]): Promise<void> {
   return change(async () => {
+    // each folder is opened once, since uploads hold many files in few folders
+    const open = memoize((path: string) => openFolder(pathNames(path), path, true));
+
     for (const { path, file } of entries) {
       const target = joinPath(folder, path);
 
       if (file === undefined) {
-        await openFolder(pathNames(target), target, true);
+        await open(target);
         continue;
       }
 
       // the number keeps the extension
       checkImageName(target, isImage(file));
-      const free = await freeName(target);
-      await writeTo(await free.parent.getFileHandle(free.name, { create: true }), file, "replace");
+      const targetFolder = parentPath(target);
+      const parent = await open(targetFolder);
+      const free = await freeName(parent, targetFolder, baseName(target));
+      await writeTo(await parent.getFileHandle(free.name, { create: true }), file, "replace");
     }
   });
 }
