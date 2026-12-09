@@ -43,7 +43,6 @@ export function lazy<T>(init: () => Promise<T>): () => Promise<T> {
     }));
 }
 
-/** Memoizes an asynchronous function by its argument, where a failure is retried on the next call. */
 /**
  * Passes on the values of a source at most once per interval, but always the latest and the last one,
  * for sources whose values replace each other, such as snapshots of a growing message.
@@ -91,6 +90,7 @@ export async function* sampled<T>(source: AsyncIterable<T>, interval: number): A
   }
 }
 
+/** Memoizes an asynchronous function by its argument, where a failure is retried on the next call. */
 export function memoize<K, V>(init: (key: K) => Promise<V>): (key: K) => Promise<V> {
   const cache = new Map<K, Promise<V>>();
   return (key) => {
