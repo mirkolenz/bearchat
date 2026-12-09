@@ -364,11 +364,8 @@ function checkImageName(path: string, image: boolean) {
   }
 }
 
-/**
- * Where a write goes: replacing the content, appending to it, or from a byte offset of an existing file.
- * An exclusive write creates a new file, raising FileExistsError if the path is taken.
- */
-export type WritePosition = "replace" | "exclusive" | "append" | number;
+/** Whether a write replaces the content of a file or appends to it. */
+export type WritePosition = "replace" | "append";
 
 type FileData = string | Blob | BufferSource;
 
@@ -380,24 +377,14 @@ async function writeTo(
   data: FileData,
   position: WritePosition,
 ): Promise<void> {
-  // where appends start, and which positional writes may not exceed, since Python never leaves a gap
-  const size =
-    position === "replace" || position === "exclusive" ? 0 : (await handle.getFile()).size;
-
-  if (typeof position === "number" && position > size) {
-    throw namedError("ValueError", "write offset is past the end of the file");
-  }
-
+  // where appends start
+  const size = position === "append" ? (await handle.getFile()).size : 0;
   const writable = await handle.createWritable({ keepExistingData: size > 0 });
-  await writable.write({
-    type: "write",
-    position: typeof position === "number" ? position : size,
-    data,
-  });
+  await writable.write({ type: "write", position: size, data });
   await writable.close();
 }
 
-/** Writes to a file, creating it unless writing at an offset, and with parents also its folders. */
+/** Writes to a file, creating it, and with parents also its folders. */
 async function write(
   path: string,
   data: FileData,
@@ -405,16 +392,7 @@ async function write(
   parents: boolean,
 ): Promise<void> {
   checkImageName(path, isImage(data));
-
-  if (position === "exclusive" && (await entryKind(path)) !== undefined) {
-    throw new FileError("exists", path);
-  }
-
-  await writeTo(
-    await openFile(path, { create: typeof position !== "number", parents }),
-    data,
-    position,
-  );
+  await writeTo(await openFile(path, { create: true, parents }), data, position);
 }
 
 /** Writes a file, creating its folders unless parents is false, as in Python. */

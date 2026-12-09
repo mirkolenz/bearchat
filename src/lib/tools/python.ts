@@ -56,7 +56,9 @@ async function writeData(path: string, data: unknown, position: WritePosition): 
 const openPositions: Partial<Record<string, WritePosition>> = { w: "replace", a: "append" };
 
 /** Opens a file for Python with the effect of its mode, then Monty reads and writes it with the calls below. */
-async function openFile(path: string, mode: string, position = openPositions[mode[0]]) {
+async function openFile(path: string, mode: string) {
+  const position = openPositions[mode[0]];
+
   if (position === undefined) {
     // raises FileNotFoundError or IsADirectoryError
     await readBlob(path);
@@ -71,15 +73,17 @@ async function openFile(path: string, mode: string, position = openPositions[mod
 // with absolute paths, where "/" is the root folder holding all files.
 // Each call behaves like its counterpart in POSIX, except that there are no symbolic links,
 // and os.stat() is missing, since Monty's JavaScript binding cannot return a stat_result.
-// Calls with the same effect, such as write_text and write_bytes, share their handler.
-const fileCallHandlers: [string | string[], FileCall][] = [
+const write: FileCall = (path, [, data]) => writeData(path, data, "replace");
+const append: FileCall = (path, [, data]) => writeData(path, data, "append");
+const resolve: FileCall = async (path) => path;
+const pythonFileCalls: ReadonlyMap<string, FileCall> = new Map<string, FileCall>([
   ["open", (path, [, mode]) => openFile(path, String(mode))],
-  ["Path.create_exclusive", (path, [, mode]) => openFile(path, String(mode), "exclusive")],
   ["Path.read_text", (path) => readFile(path)],
   ["Path.read_bytes", async (path) => (await readBlob(path)).bytes()],
-  [["Path.write_text", "Path.write_bytes"], (path, [, data]) => writeData(path, data, "replace")],
-  [["Path.append_text", "Path.append_bytes"], (path, [, data]) => writeData(path, data, "append")],
-  ["Path.write_bytes_at", (path, [, offset, data]) => writeData(path, data, Number(offset))],
+  ["Path.write_text", write],
+  ["Path.write_bytes", write],
+  ["Path.append_text", append],
+  ["Path.append_bytes", append],
   ["Path.exists", async (path) => (await entryKind(path)) !== undefined],
   ["Path.is_file", async (path) => (await entryKind(path)) === "file"],
   ["Path.is_dir", async (path) => (await entryKind(path)) === "directory"],
@@ -118,11 +122,9 @@ const fileCallHandlers: [string | string[], FileCall][] = [
     "Path.rename",
     (path, [, target]) => renameFile(path, String(target), { replace: true, parents: false }),
   ],
-  [["Path.resolve", "Path.absolute"], async (path) => path],
-];
-const pythonFileCalls: ReadonlyMap<string, FileCall> = new Map(
-  fileCallHandlers.flatMap(([names, call]) => [names].flat().map((name) => [name, call] as const)),
-);
+  ["Path.resolve", resolve],
+  ["Path.absolute", resolve],
+]);
 
 // Every file access suspends the sandbox for the host, which the duration limit does not count.
 const limits = { maxMemory: 256_000_000, maxFeedDurationSecs: 30, maxSuspensions: 10_000 };
