@@ -1,15 +1,21 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import {
+  AssistiveDndState,
+  type DndState,
   dragAndDropFeature,
+  expandAllFeature,
   hotkeysCoreFeature,
   type ItemInstance,
+  keyboardDragAndDropFeature,
   renamingFeature,
   searchFeature,
   selectionFeature,
   syncDataLoaderFeature,
 } from "@headless-tree/core";
-import { useTree } from "@headless-tree/react";
+import { AssistiveTreeDescription, useTree } from "@headless-tree/react";
 import {
+  ChevronsDownUpIcon,
+  ChevronsUpDownIcon,
   DownloadIcon,
   FileTextIcon,
   FolderIcon,
@@ -17,6 +23,7 @@ import {
   FolderPlusIcon,
   FolderUpIcon,
   ImageIcon,
+  MoveIcon,
   PencilIcon,
   UploadIcon,
 } from "lucide-react";
@@ -26,7 +33,7 @@ import { convertUploads } from "@/components/convert-files";
 import { DeleteMenuItem } from "@/components/delete-menu-item";
 import { DialogBody, DialogPanel } from "@/components/dialog-panel";
 import { Hint } from "@/components/hint";
-import { BulkActions } from "@/components/selection";
+import { SelectableGroupLabel, type Selection } from "@/components/selection";
 import { SidebarItemMenu } from "@/components/sidebar-item-menu";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -44,7 +51,6 @@ import { Input } from "@/components/ui/input";
 import {
   SidebarContent,
   SidebarGroup,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -72,30 +78,22 @@ import {
 import { carriesFiles, droppedEntries, selectedFiles } from "@/lib/uploads";
 import { cn, downloadFile, errorMessage } from "@/lib/utils";
 
-// Items are identified by their paths, so that the root has the empty path as id.
-const rootId = "";
+// Items are identified by their paths, except the root, whose empty path headless-tree takes for no parent.
+const rootId = "/";
 
 interface FileTree {
   entries: ReadonlyMap<string, StoredPath>;
   children: ReadonlyMap<string, string[]>;
 }
 
-/** Arranges the entries by folder, with folders first, including folders that only exist as parents of files. */
+/** Arranges the entries, which are sorted by path, by folder with folders first. */
 function fileTree(list: readonly StoredPath[]): FileTree {
-  const entries = new Map(list.map((entry) => [entry.path, entry]));
-  const ids = new Set(entries.keys());
-
-  for (const id of entries.keys()) {
-    for (let parent = parentPath(id); parent !== rootId; parent = parentPath(parent)) {
-      ids.add(parent);
-    }
-  }
-
-  const isFolder = (id: string) => entries.get(id)?.kind !== "file";
-  const sorted = [...ids].toSorted(
-    (a, b) => Number(isFolder(b)) - Number(isFolder(a)) || a.localeCompare(b),
-  );
-  return { entries, children: Map.groupBy(sorted, parentPath) };
+  const isFile = (entry: StoredPath) => Number(entry.kind === "file");
+  const sorted = list.toSorted((a, b) => isFile(a) - isFile(b)).map((entry) => entry.path);
+  return {
+    entries: new Map(list.map((entry) => [entry.path, entry])),
+    children: Map.groupBy(sorted, (id) => parentPath(id) || rootId),
+  };
 }
 
 /** Runs a change of the files, reporting its failure. */
@@ -108,6 +106,29 @@ function report(change: Promise<unknown>) {
 /** Downloads a stored file, reporting its failure. */
 function download(path: string) {
   report(readBlob(path).then((file) => downloadFile(file.name, file)));
+}
+
+/** Announces moving with the keyboard to screen readers, see AssistiveTreeDescription. */
+function moveAnnouncement<T>(
+  dnd: DndState<T> | null | undefined,
+  state: AssistiveDndState,
+): string {
+  const names = dnd?.draggedItems?.map((item) => item.getItemName()).join(", ") ?? "";
+  // the root has no name
+  const target = dnd?.dragTarget?.item.getItemName() || t(($) => $.common.files);
+
+  switch (state) {
+    case AssistiveDndState.Started:
+      return t(($) => $.files.moveStarted, { names, target });
+    case AssistiveDndState.Dragging:
+      return t(($) => $.files.moveTarget, { names, target });
+    case AssistiveDndState.Completed:
+      return t(($) => $.files.moveCompleted);
+    case AssistiveDndState.Aborted:
+      return t(($) => $.files.moveAborted);
+    default:
+      return "";
+  }
 }
 
 /** Converts and stores uploaded files in a folder, keeping their relative paths. */
@@ -126,6 +147,8 @@ export function FilesPanel() {
   const created = useRef<string>(undefined);
   // the path of the previewed file
   const [previewing, setPreviewing] = useState<string>();
+  // whether a tap toggles the selection, since touch screens have no modifier keys
+  const [selectMode, setSelectMode] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   const tree = useTree<StoredPath>({
@@ -133,24 +156,25 @@ export function FilesPanel() {
     getItemName: (item) => baseName(item.getId()),
     isItemFolder: (item) => item.getItemData().kind !== "file",
     dataLoader: {
-      getItem: (id) => data?.entries.get(id) ?? { path: id, kind: "directory" },
+      getItem: (id) =>
+        data?.entries.get(id) ?? { path: id === rootId ? "" : id, kind: "directory" },
       getChildren: (id) => data?.children.get(id) ?? [],
     },
-    // files keep their sorting, so items can only be dropped into folders
-    canReorder: false,
-    // a folder takes its content along, so the items inside other dragged folders stay where they are
-    onDrop: (items, { item: folder }) => {
+    // Files keep their sorting, so dropping between items moves into their folder,
+    // which is also how moving with the keyboard reaches the root.
+    // A folder takes its content along, so the items inside other dragged folders stay where they are
+    onDrop: (items, { item }) => {
+      const folder = item.getItemData().path;
       const moved = outermostPaths(items.map((item) => item.getId())).filter(
-        (id) => parentPath(id) !== folder.getId(),
+        (id) => parentPath(id) !== folder,
       );
-      report(
-        Promise.all(moved.map((id) => renameFile(id, joinPath(folder.getId(), baseName(id))))),
-      );
+      report(Promise.all(moved.map((id) => renameFile(id, joinPath(folder, baseName(id))))));
     },
     canDragForeignDragObjectOver: carriesFiles,
     canDropForeignDragObject: (transfer, { item }) => carriesFiles(transfer) && item.isFolder(),
     // the dropped entries are only readable while the drop event runs
-    onDropForeignDragObject: (transfer, { item }) => upload(item.getId(), droppedEntries(transfer)),
+    onDropForeignDragObject: (transfer, { item }) =>
+      upload(item.getItemData().path, droppedEntries(transfer)),
     onRename: (item, name) => {
       if (name !== item.getItemName()) {
         report(renameFile(item.getId(), joinPath(parentPath(item.getId()), name)));
@@ -161,8 +185,10 @@ export function FilesPanel() {
       selectionFeature,
       hotkeysCoreFeature,
       dragAndDropFeature,
+      keyboardDragAndDropFeature,
       renamingFeature,
       searchFeature,
+      expandAllFeature,
     ],
   });
 
@@ -170,10 +196,10 @@ export function FilesPanel() {
   useEffect(() => {
     tree.rebuildTree();
     // entries that were renamed, moved or deleted leave the selection
-    const selection = tree.getState().selectedItems;
-    const kept = selection.filter((id) => data?.entries.has(id) === true);
+    const { selectedItems } = tree.getState();
+    const kept = selectedItems.filter((id) => data?.entries.has(id) === true);
 
-    if (kept.length < selection.length) {
+    if (kept.length < selectedItems.length) {
       tree.setSelectedItems(kept);
     }
 
@@ -183,7 +209,23 @@ export function FilesPanel() {
     }
   }, [tree, data]);
 
-  const selected = tree.getState().selectedItems;
+  const expanded = tree.getItems().some((item) => item.isExpanded());
+  const { selectedItems } = tree.getState();
+  const total = data?.entries.size ?? 0;
+  const selection: Selection<string> = {
+    // a selected folder takes its content along
+    selected: outermostPaths(selectedItems),
+    // a click selects a single entry, so the bulk actions appear for more or in the select mode
+    selecting: selectMode || selectedItems.length > 1,
+    total,
+    allSelected: total > 0 && selectedItems.length === total,
+    start: () => setSelectMode(true),
+    stop: () => {
+      tree.setSelectedItems([]);
+      setSelectMode(false);
+    },
+    setAll: (all) => tree.setSelectedItems(all ? [...(data?.entries.keys() ?? [])] : []),
+  };
 
   const choose = (folders: boolean) => {
     if (input.current !== null) {
@@ -192,20 +234,20 @@ export function FilesPanel() {
     }
   };
 
-  const newFolder = (folder: string) =>
+  const newFolder = (folder: ItemInstance<StoredPath>) =>
     report(
       addFolder(
-        folder,
+        folder.getItemData().path,
         t(($) => $.files.newFolder),
       ).then((path) => {
-        tree.getItemInstance(folder).expand();
+        folder.expand();
         created.current = path;
       }),
     );
 
-  const downloadSelected = () => {
+  const downloadSelected = (selected: string[]) => {
     for (const [id, { kind }] of data?.entries ?? []) {
-      if (kind === "file" && selected.some((folder) => id === folder || isInside(id, folder))) {
+      if (kind === "file" && selected.some((path) => id === path || isInside(id, path))) {
         download(id);
       }
     }
@@ -226,8 +268,17 @@ export function FilesPanel() {
             </Button>
           </Hint>
           <Hint label={t(($) => $.files.newFolder)}>
-            <Button variant="outline" size="icon" onClick={() => newFolder(rootId)}>
+            <Button variant="outline" size="icon" onClick={() => newFolder(tree.getRootItem())}>
               <FolderPlusIcon />
+            </Button>
+          </Hint>
+          <Hint label={expanded ? t(($) => $.files.collapseAll) : t(($) => $.files.expandAll)}>
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={() => (expanded ? tree.collapseAll() : void tree.expandAll())}
+            >
+              {expanded ? <ChevronsDownUpIcon /> : <ChevronsUpDownIcon />}
             </Button>
           </Hint>
         </ButtonGroup>
@@ -256,24 +307,17 @@ export function FilesPanel() {
         onDragOver={(event) => event.preventDefault()}
       >
         <SidebarGroup className="min-h-full">
-          <div className="flex h-8 shrink-0 items-center gap-0.5">
-            {selected.length > 0 ? (
-              <BulkActions
-                selected={selected}
-                action={{
-                  label: t(($) => $.common.download),
-                  icon: <DownloadIcon />,
-                  run: downloadSelected,
-                }}
-                onDelete={() => report(deleteFiles(selected))}
-                close={{ label: t(($) => $.selection.clear), run: () => tree.setSelectedItems([]) }}
-              />
-            ) : (
-              <SidebarGroupLabel className="flex-1 truncate">
-                {t(($) => $.common.files)}
-              </SidebarGroupLabel>
-            )}
-          </div>
+          <SelectableGroupLabel
+            label={t(($) => $.common.files)}
+            selection={selection}
+            action={{
+              label: t(($) => $.common.download),
+              icon: <DownloadIcon />,
+              run: downloadSelected,
+            }}
+            onDelete={(selected) => report(deleteFiles(selected))}
+          />
+          <AssistiveTreeDescription tree={tree} getLabel={moveAnnouncement} />
           <SidebarMenu {...tree.getContainerProps(t(($) => $.common.files))} className="flex-1">
             {data === undefined
               ? Array.from({ length: 3 }, (_, index) => (
@@ -287,6 +331,7 @@ export function FilesPanel() {
                     <FileItem
                       key={item.getId()}
                       item={item}
+                      selectMode={selectMode}
                       preview={setPreviewing}
                       newFolder={newFolder}
                     />
@@ -317,11 +362,13 @@ export function FilesPanel() {
 
 interface FileItemProps {
   item: ItemInstance<StoredPath>;
+  // whether a click toggles the selection of the item
+  selectMode: boolean;
   preview: (path: string) => void;
-  newFolder: (folder: string) => void;
+  newFolder: (folder: ItemInstance<StoredPath>) => void;
 }
 
-function FileItem({ item, preview, newFolder }: FileItemProps) {
+function FileItem({ item, selectMode, preview, newFolder }: FileItemProps) {
   "use no memo";
 
   const { path, kind } = item.getItemData();
@@ -338,10 +385,18 @@ function FileItem({ item, preview, newFolder }: FileItemProps) {
   }
 
   // a plain click previews a file, while clicks with modifiers only change the selection
-  const open = (event: MouseEvent) => {
-    if (isFile && !(event.ctrlKey || event.metaKey || event.shiftKey)) {
+  const click = (event: MouseEvent) => {
+    if (selectMode) {
+      item.toggleSelect();
+      item.setFocused();
+    } else if (isFile && !(event.ctrlKey || event.metaKey || event.shiftKey)) {
       preview(path);
     }
+  };
+  // moves the selected entries if the item is one of them, like dragging does
+  const move = () => {
+    const tree = item.getTree();
+    tree.startKeyboardDrag(item.isSelected() ? tree.getSelectedItems() : [item]);
   };
 
   // the same actions in the dropdown menu and on right click
@@ -353,7 +408,7 @@ function FileItem({ item, preview, newFolder }: FileItemProps) {
           {t(($) => $.common.download)}
         </DropdownMenuItem>
       ) : (
-        <DropdownMenuItem onClick={() => newFolder(item.getId())}>
+        <DropdownMenuItem onClick={() => newFolder(item)}>
           <FolderPlusIcon />
           {t(($) => $.files.newFolder)}
         </DropdownMenuItem>
@@ -361,6 +416,10 @@ function FileItem({ item, preview, newFolder }: FileItemProps) {
       <DropdownMenuItem onClick={() => item.startRenaming()}>
         <PencilIcon />
         {t(($) => $.sidebar.rename)}
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={move}>
+        <MoveIcon />
+        {t(($) => $.files.move)}
       </DropdownMenuItem>
       <DeleteMenuItem onDelete={() => report(deleteFiles([path]))} />
     </>
@@ -372,7 +431,9 @@ function FileItem({ item, preview, newFolder }: FileItemProps) {
         <ContextMenuTrigger
           render={
             <SidebarMenuButton
-              {...mergeProps(item.getProps(), { onClick: open })}
+              {...(selectMode
+                ? { ...item.getProps(), onClick: click }
+                : mergeProps(item.getProps(), { onClick: click }))}
               isActive={item.isSelected()}
               style={indent}
               className={cn(

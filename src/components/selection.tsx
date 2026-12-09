@@ -12,7 +12,6 @@ import {
 } from "@/components/ui/sidebar";
 import { useConfirm } from "@/hooks/use-confirm";
 import { t } from "@/i18n";
-import { cn } from "@/lib/utils";
 
 /** The items selected in a list for bulk actions, which is only selectable after start is called. */
 export function useSelection<T>(items: readonly T[], keyOf: (item: T) => string) {
@@ -41,85 +40,24 @@ export function useSelection<T>(items: readonly T[], keyOf: (item: T) => string)
     toggle,
     start: () => setChosen(new Set()),
     stop: () => setChosen(undefined),
+    allSelected: items.length > 0 && chosen?.size === items.length,
     setAll: (all: boolean) => setChosen(new Set(all ? items.map(keyOf) : [])),
   };
 }
 
 export type ListSelection<T> = ReturnType<typeof useSelection<T>>;
 
-interface BulkAction {
-  label: string;
-  icon: ReactNode;
-  run: () => void;
-}
-
-interface BulkActionsProps<T> {
-  selected: readonly T[];
-  // the action besides deleting, such as downloading
-  action: BulkAction;
-  onDelete: () => void;
-  // ends or clears the selection
-  close: Omit<BulkAction, "icon">;
-  // of the label with the number
-  className?: string;
-}
-
-/** The number of selected entries with the actions for all of them. */
-export function BulkActions<T>({
-  selected,
-  action,
-  onDelete,
-  close,
-  className,
-}: BulkActionsProps<T>) {
-  // a confirmation only covers the entries selected when it was asked for
-  const deletion = useConfirm(onDelete, selected);
-
-  return (
-    <>
-      <SidebarGroupLabel className={cn("flex-1 truncate", className)}>
-        {t(($) => $.selection.selected, { count: selected.length })}
-      </SidebarGroupLabel>
-      <Hint label={action.label}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          disabled={selected.length === 0}
-          onClick={action.run}
-        >
-          {action.icon}
-        </Button>
-      </Hint>
-      {deletion.confirming ? (
-        <Button variant="destructive" size="sm" onClick={deletion.click}>
-          {t(($) => $.common.confirm)}
-        </Button>
-      ) : (
-        <Hint label={t(($) => $.common.delete)}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            disabled={selected.length === 0}
-            onClick={deletion.click}
-          >
-            <Trash2Icon />
-          </Button>
-        </Hint>
-      )}
-      <Hint label={close.label}>
-        <Button variant="ghost" size="icon-sm" onClick={close.run}>
-          <XIcon />
-        </Button>
-      </Hint>
-    </>
-  );
-}
+/** What the bulk actions of a list read and change of its selection, such as one kept by a tree. */
+export type Selection<T> = Pick<
+  ListSelection<T>,
+  "selected" | "selecting" | "total" | "allSelected" | "start" | "stop" | "setAll"
+>;
 
 interface SelectableGroupLabelProps<T> {
   label: string;
-  selection: ListSelection<T>;
+  selection: Selection<T>;
   // the action besides deleting, such as downloading
-  action: Omit<BulkAction, "run"> & { run: (items: T[]) => void };
+  action: { label: string; icon: ReactNode; run: (items: T[]) => void };
   onDelete: (items: T[]) => void;
 }
 
@@ -131,6 +69,11 @@ export function SelectableGroupLabel<T>({
   onDelete,
 }: SelectableGroupLabelProps<T>) {
   const { selected, total } = selection;
+  // a confirmation only covers the entries selected when it was asked for
+  const deletion = useConfirm(() => {
+    onDelete(selected);
+    selection.stop();
+  }, selected);
 
   if (!selection.selecting) {
     return (
@@ -152,19 +95,43 @@ export function SelectableGroupLabel<T>({
       <Checkbox
         aria-label={t(($) => $.selection.selectAll)}
         disabled={total === 0}
-        checked={total > 0 && selected.length === total}
+        checked={selection.allSelected}
         onCheckedChange={selection.setAll}
       />
-      <BulkActions
-        selected={selected}
-        action={{ ...action, run: () => action.run(selected) }}
-        onDelete={() => {
-          onDelete(selected);
-          selection.stop();
-        }}
-        close={{ label: t(($) => $.common.done), run: selection.stop }}
-        className="px-2"
-      />
+      <SidebarGroupLabel className="flex-1 truncate px-2">
+        {t(($) => $.selection.selected, { count: selected.length })}
+      </SidebarGroupLabel>
+      <Hint label={action.label}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          disabled={selected.length === 0}
+          onClick={() => action.run(selected)}
+        >
+          {action.icon}
+        </Button>
+      </Hint>
+      {deletion.confirming ? (
+        <Button variant="destructive" size="sm" onClick={deletion.click}>
+          {t(($) => $.common.confirm)}
+        </Button>
+      ) : (
+        <Hint label={t(($) => $.common.delete)}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={selected.length === 0}
+            onClick={deletion.click}
+          >
+            <Trash2Icon />
+          </Button>
+        </Hint>
+      )}
+      <Hint label={t(($) => $.common.done)}>
+        <Button variant="ghost" size="icon-sm" onClick={selection.stop}>
+          <XIcon />
+        </Button>
+      </Hint>
     </div>
   );
 }

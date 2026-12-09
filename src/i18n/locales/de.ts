@@ -55,7 +55,6 @@ export const de: Translations = {
     select: "Auswählen",
     selectAll: "Alle auswählen",
     selected: "{{count}} ausgewählt",
-    clear: "Auswahl aufheben",
   },
   sidebar: {
     searchChats: "Chats durchsuchen",
@@ -76,6 +75,14 @@ export const de: Translations = {
     emptyHint:
       "Laden Sie Bilder, Dokumente, Textdateien, Ordner oder Zip-Archive hoch oder ziehen Sie sie hierher. Vom Modell geschriebene Dateien erscheinen ebenfalls hier.",
     actions: "Dateiaktionen",
+    expandAll: "Alle Ordner aufklappen",
+    collapseAll: "Alle Ordner zuklappen",
+    move: "Verschieben",
+    moveStarted:
+      "{{names}} wird nach {{target}} verschoben. Wählen Sie mit den Pfeiltasten einen Ordner, drücken Sie Enter zum Verschieben oder Escape zum Abbrechen.",
+    moveTarget: "{{names}} nach {{target}}",
+    moveCompleted: "Verschoben",
+    moveAborted: "Verschieben abgebrochen",
     notAdded: "{{name}} wurde nicht hinzugefügt",
     failed: "Die Dateien konnten nicht geändert werden",
   },

@@ -53,7 +53,6 @@ export const en = {
     select: "Select",
     selectAll: "Select all",
     selected: "{{count}} selected",
-    clear: "Clear selection",
   },
   sidebar: {
     searchChats: "Search chats",
@@ -74,6 +73,14 @@ export const en = {
     emptyHint:
       "Upload or drop images, documents, text files, folders or zip archives. Files written by the model also appear here.",
     actions: "File actions",
+    expandAll: "Expand all folders",
+    collapseAll: "Collapse all folders",
+    move: "Move",
+    moveStarted:
+      "Moving {{names}} into {{target}}. Choose a folder with the arrow keys, press Enter to move or Escape to cancel.",
+    moveTarget: "{{names}} into {{target}}",
+    moveCompleted: "Moved",
+    moveAborted: "Moving cancelled",
     notAdded: "{{name}} was not added",
     failed: "Changing the files failed",
   },

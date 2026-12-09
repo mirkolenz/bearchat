@@ -14,7 +14,7 @@ It runs entirely in the browser, so any static file server can host it.
   Stopping a reply or a failure pauses the queue until the next message is sent.
 - Per-chat model, reasoning effort and tool execution mode, plus custom instructions and request options.
 - Tools that run in the browser: a Python sandbox, private files in folders with line ranges, exact edits, moves and image viewing, and search in the saved chats, plus MCP servers chosen by the user or operator.
-  The files are managed in a tree in the sidebar, with drag and drop, renaming, a context menu, type-ahead search and multiple selection.
+  The files are managed in a tree in the sidebar, with drag and drop also by keyboard, renaming, a context menu, type-ahead search, expanding and collapsing all folders, and multiple selection with Ctrl and Shift or a select mode for touch screens, for downloading, deleting or moving many files at once.
   Uploads of files, folders and zip archives keep their folder structure, where a zip archive becomes a folder named after it, and are converted like attachments.
   Uploaded folders merge into existing ones, and files whose names are taken are numbered, such as `report-2.md`.
   The files are available to Python through `open()`, `pathlib`, `os` and imports, which behave as in CPython except for the file metadata of `os.stat()`, and packages need an `__init__.py`.
