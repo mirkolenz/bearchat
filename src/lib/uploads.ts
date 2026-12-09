@@ -11,9 +11,23 @@ import {
   type StoredFile,
 } from "@/lib/files";
 
-/** Whether a path holds clutter that systems add, such as the metadata of macOS. */
+// clutter that operating systems and version control add to folders and archives
+const junkNames = new Set([
+  ".DS_Store",
+  "__MACOSX",
+  ".Spotlight-V100",
+  ".Trashes",
+  ".fseventsd",
+  "Thumbs.db",
+  "desktop.ini",
+  ".git",
+  ".hg",
+  ".svn",
+]);
+
+/** Whether a path holds clutter, including the resource forks that macOS stores as ._ files. */
 export function isJunk(path: string): boolean {
-  return pathNames(path).some((name) => name === "__MACOSX" || name === ".DS_Store");
+  return pathNames(path).some((name) => junkNames.has(name) || name.startsWith("._"));
 }
 
 /** Whether a drag carries files, rather than text or entries of the page. */
