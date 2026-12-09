@@ -18,7 +18,7 @@ import { errorMessage, lazy } from "@/lib/utils";
 // Monty is loaded on first use, since its WebAssembly build is large.
 const loadMonty = lazy(() => import("@pydantic/monty/wasm"));
 // A few workers serve the rare parallel runs.
-const montyPool = lazy(async () => (await loadMonty()).Monty.create({ maxProcesses: 2 }));
+const montyPool = lazy(async () => (await loadMonty()).Monty.create({ maxProcesses: 4 }));
 
 type FileCall = (
   path: string,
