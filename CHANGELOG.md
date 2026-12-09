@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.2.0](https://github.com/mirkolenz/bearchat/compare/v1.1.0...v1.2.0) (2026-12-09)
+
+### Features
+
+* **chat:** add subagents, Agent Skills, task lists and interactive questions ([581cd2a](https://github.com/mirkolenz/bearchat/commit/581cd2a63c4035b28d98e0fadafdea7b9bae8428))
+* **chat:** steer running replies with queued messages ([ab0468f](https://github.com/mirkolenz/bearchat/commit/ab0468f38376f1d5b653492ce4b8c5b5c5840340))
+* **chat:** summarize conversation once context fills up ([85ab7b6](https://github.com/mirkolenz/bearchat/commit/85ab7b63fe4a092705e437249ce152e673e59a69))
+* **files:** expand and collapse all folders, move files by keyboard and select by touch ([bf01a39](https://github.com/mirkolenz/bearchat/commit/bf01a39f31f4b72024c3c2376411a59154d010aa))
+* **files:** organize folders with drag and drop and import ZIP archives ([d76c3ad](https://github.com/mirkolenz/bearchat/commit/d76c3adc8f66c45b29084cd6189da1a7ebe82821))
+* **python:** run code statelessly in fresh interpreters ([b967315](https://github.com/mirkolenz/bearchat/commit/b967315c37fd28ecb2997d34e05f7f851b68331d))
+* **settings:** configure allowed reasoning levels per model ([ba93e25](https://github.com/mirkolenz/bearchat/commit/ba93e2574cd82d242bb8dc454769ea9540a635c5))
+* **uploads:** skip clutter of operating systems and version control ([10b45d8](https://github.com/mirkolenz/bearchat/commit/10b45d876d0295315ba8ba6f8c5427b781d0b04c))
+
+### Bug Fixes
+
+* **chat:** keep replies running when switching chats and explain failures and stops ([2112157](https://github.com/mirkolenz/bearchat/commit/2112157fc9269c9ec1b4e759282413530f7e5e47))
+* **chat:** settle tool calls inside agent replies ([45c7968](https://github.com/mirkolenz/bearchat/commit/45c7968c5be6885a4527192d654b659ad3055aac))
+* **python:** isolate each subagent's Python state ([ace99f0](https://github.com/mirkolenz/bearchat/commit/ace99f0d268d54ba0724ddb3ec261bf5bf08efee))
+* **uploads:** keep successful files and report all failures ([0dbea64](https://github.com/mirkolenz/bearchat/commit/0dbea64cbeed698447eeaebd6470636698df9ad7))
+
+### Performance Improvements
+
+* **chat:** sample agent reply updates ([1e93b3d](https://github.com/mirkolenz/bearchat/commit/1e93b3d35627b01033e8b1e83395f15d12f2e658))
+* **files:** batch change updates and open upload folders once ([059e29b](https://github.com/mirkolenz/bearchat/commit/059e29ba97b33fde10a90c6bf01f47c67e1dd8ab))
+* **python:** raise worker pool to four ([507493e](https://github.com/mirkolenz/bearchat/commit/507493e22385129a59a543fdc1dada4bb0db8c61))
+
 ## [1.1.0](https://github.com/mirkolenz/bearchat/compare/v1.0.9...v1.1.0) (2026-12-07)
 
 ### Features
