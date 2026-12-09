@@ -37,12 +37,34 @@ import { errorMessage, memoize, now } from "@/lib/utils";
 export type ChatMessage = UIMessage<z.infer<typeof metadataSchema>, never, UITools>;
 type Metadata = NonNullable<ChatMessage["metadata"]>;
 
-/** Maps the tool calls of a message, which stays the same object if none changed, so saves skip it. */
+/**
+ * Maps the tool calls of a message, including those in the replies of agents,
+ * and keeps the same object if none changed, so saves skip it.
+ */
 function mapToolCalls(
   message: ChatMessage,
   map: (part: ToolPart) => ToolPart | undefined,
 ): ChatMessage {
-  const parts = message.parts.flatMap((part) => (isToolUIPart(part) ? (map(part) ?? []) : part));
+  const parts = message.parts.flatMap((part) => {
+    if (!isToolUIPart(part)) {
+      return part;
+    }
+
+    const mapped = map(part);
+
+    if (mapped === undefined) {
+      return [];
+    }
+
+    const reply = agentReply(mapped);
+
+    if (reply === undefined || mapped.state !== "output-available") {
+      return mapped;
+    }
+
+    const output = mapToolCalls(reply, map);
+    return output === reply ? mapped : { ...mapped, output };
+  });
   return parts.length === message.parts.length &&
     parts.every((part, index) => part === message.parts[index])
     ? message
