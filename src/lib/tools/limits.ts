@@ -1,4 +1,4 @@
-import type { ModelMessage, ToolResultPart } from "ai";
+import { mapToolResults, type ModelMessage, type ToolResultPart } from "ai";
 
 // the share of the context window that a single tool result may fill
 const outputShare = 0.1;
@@ -28,7 +28,9 @@ function limitOutput(output: ToolResultPart["output"], limit: number): ToolResul
   switch (output.type) {
     case "text":
     case "error-text":
-      return { ...output, value: truncate(output.value, limit) };
+      return output.value.length <= limit
+        ? output
+        : { ...output, value: truncate(output.value, limit) };
     case "json":
     case "error-json": {
       const text = JSON.stringify(output.value);
@@ -65,16 +67,5 @@ export function limitToolResults(
   contextLength = defaultContextLength,
 ): ModelMessage[] {
   const limit = Math.floor(contextLength * outputShare * charsPerToken);
-  return messages.map((message) =>
-    message.role === "tool"
-      ? {
-          ...message,
-          content: message.content.map((part) =>
-            part.type === "tool-result"
-              ? { ...part, output: limitOutput(part.output, limit) }
-              : part,
-          ),
-        }
-      : message,
-  );
+  return mapToolResults(messages, ({ output }) => limitOutput(output, limit));
 }
