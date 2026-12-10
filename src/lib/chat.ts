@@ -8,6 +8,8 @@ import {
   type Experimental_Steering,
   type FileUIPart,
   getToolName,
+  type TextStreamPart,
+  type ToolSet,
   isFileUIPart,
   isReasoningUIPart,
   isTextUIPart,
@@ -446,7 +448,37 @@ export function createTransport(context: () => ChatContext) {
           return toolServer(part.toolMetadata) !== toolServer(tool?.metadata);
         }),
       );
+      const model = current.settings.model;
+      // the time to the first token counts from here
+      const createdAt = now();
       let waiting = true;
+      let started = false;
+      const partMetadata = (part: TextStreamPart<ToolSet>): Metadata | undefined => {
+        switch (part.type) {
+          case "text-delta":
+          case "reasoning-delta":
+          case "tool-input-delta":
+            if (waiting) {
+              waiting = false;
+              return { firstTokenAt: now() };
+            }
+
+            return undefined;
+          // each step sends the whole conversation, so the last one tells how much of the context it fills
+          case "finish-step":
+            return { contextTokens: part.usage.totalTokens };
+          case "finish":
+            return {
+              finishedAt: now(),
+              inputTokens: part.totalUsage.inputTokens,
+              outputTokens: part.totalUsage.outputTokens,
+              finishReason: part.finishReason,
+              stoppedBy: part.stoppedBy,
+            };
+          default:
+            return undefined;
+        }
+      };
       steering = experimental_createSteering();
       return createAgentUIStream({
         agent,
@@ -454,32 +486,18 @@ export function createTransport(context: () => ChatContext) {
         abortSignal,
         experimental_steering: steering,
         onError: encodeError,
+        // The SDK adds the reply once it has metadata, so the start of the reply is sent with its first metadata,
+        // since metadata of the start part would show an empty reply while the request is pending,
+        // and keep it if the request fails.
         messageMetadata: ({ part }) => {
-          switch (part.type) {
-            case "start":
-              return { model: current.settings.model, createdAt: now() };
-            case "text-delta":
-            case "reasoning-delta":
-              if (waiting) {
-                waiting = false;
-                return { firstTokenAt: now() };
-              }
+          const metadata = partMetadata(part);
 
-              return undefined;
-            // each step sends the whole conversation, so the last one tells how much of the context it fills
-            case "finish-step":
-              return { contextTokens: part.usage.totalTokens };
-            case "finish":
-              return {
-                finishedAt: now(),
-                inputTokens: part.totalUsage.inputTokens,
-                outputTokens: part.totalUsage.outputTokens,
-                finishReason: part.finishReason,
-                stoppedBy: part.stoppedBy,
-              };
-            default:
-              return undefined;
+          if (metadata === undefined || started) {
+            return metadata;
           }
+
+          started = true;
+          return { model, createdAt, ...metadata };
         },
       });
     },
