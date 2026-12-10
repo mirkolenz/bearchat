@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/mirkolenz/bearchat/compare/v1.2.0...v1.2.1) (2026-12-10)
+
+### Bug Fixes
+
+* **chat:** defer reply metadata so pending and failed requests add no empty reply ([752b546](https://github.com/mirkolenz/bearchat/commit/752b546086d13038ecc9028fd293290974b6f981))
+* **chat:** save chats when requests start and after tool steps ([82d3959](https://github.com/mirkolenz/bearchat/commit/82d3959c22573611048bcfedffa4de393280434a))
+
 ## [1.2.0](https://github.com/mirkolenz/bearchat/compare/v1.1.0...v1.2.0) (2026-12-09)
 
 ### Features
