@@ -220,7 +220,10 @@ export function openChat(
     return existing;
   }
 
-  const { transport, steer } = createTransport(() => chatContext(open));
+  const { transport, steer } = createTransport(
+    () => chatContext(open),
+    (messages) => persistChat(open, messages),
+  );
   const open: OpenChat = Object.freeze({
     session,
     settings: createStore(loaded.settings),
@@ -257,6 +260,12 @@ export function openChat(
         }
 
         return continues;
+      },
+      // saves the reply after each step, which may have run tools that cannot be repeated
+      onData: (part) => {
+        if (part.type === "data-stepEnd") {
+          persistChat(open, open.chat.messages);
+        }
       },
       // also called after errors and aborts, so partial responses are kept
       onFinish: ({ messages, isAbort, isError, finishReason }) => {

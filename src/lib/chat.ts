@@ -8,6 +8,7 @@ import {
   type Experimental_Steering,
   type FileUIPart,
   getToolName,
+  type InferUIMessageChunk,
   type TextStreamPart,
   type ToolSet,
   isFileUIPart,
@@ -38,7 +39,8 @@ import type { ToolPart } from "@/lib/tools/calls";
 import { limitToolResults } from "@/lib/tools/limits";
 import { errorMessage, memoize, now, sampled } from "@/lib/utils";
 
-export type ChatMessage = UIMessage<z.infer<typeof metadataSchema>, never, UITools>;
+// stepEnd is a transient part, which only signals the chat to save its reply, see createTransport
+export type ChatMessage = UIMessage<z.infer<typeof metadataSchema>, { stepEnd: null }, UITools>;
 type Metadata = NonNullable<ChatMessage["metadata"]>;
 
 /**
@@ -425,14 +427,42 @@ function prepareRequest(context: ChatContext, mode: AgentMode, messages: readonl
   ]);
 }
 
+type ChatChunk = InferUIMessageChunk<ChatMessage>;
+
+/**
+ * Follows each step that called tools with a stepEnd part, which the chat receives once it applied the step,
+ * unlike callbacks of the stream, which run before the chat has read the step.
+ * The chat saves the last step when the reply ends anyway, which usually calls no tools.
+ */
+function signalStepEnds() {
+  let calledTools = false;
+  return new TransformStream<ChatChunk, ChatChunk>({
+    transform: (chunk, controller) => {
+      controller.enqueue(chunk);
+
+      if (chunk.type === "tool-input-available") {
+        calledTools = true;
+      } else if (chunk.type === "finish-step" && calledTools) {
+        calledTools = false;
+        controller.enqueue({ type: "data-stepEnd", data: null, transient: true });
+      }
+    },
+  });
+}
+
 /**
  * Builds the agent per request, so it always uses the current settings and tools.
  * Steering adds a message to the running reply after its current step, which holds it as a steering-message part.
+ * The messages of a request are saved before it, since preparing and running it may take long or fail.
  */
-export function createTransport(context: () => ChatContext) {
+export function createTransport(
+  context: () => ChatContext,
+  save: (messages: ChatMessage[]) => void,
+) {
   let steering: Experimental_Steering | undefined;
   const transport: ChatTransport<ChatMessage> = {
     sendMessages: async ({ messages: sent, body, abortSignal }) => {
+      save(sent);
       const current = context();
       const continues = requestSchema.safeParse(body).success && sent.at(-1)?.role === "assistant";
       const [agent, prepared] = await prepareRequest(
@@ -480,7 +510,7 @@ export function createTransport(context: () => ChatContext) {
         }
       };
       steering = experimental_createSteering();
-      return createAgentUIStream({
+      const stream = await createAgentUIStream({
         agent,
         uiMessages: messages,
         abortSignal,
@@ -500,6 +530,7 @@ export function createTransport(context: () => ChatContext) {
           return { model, createdAt, ...metadata };
         },
       });
+      return stream.pipeThrough(signalStepEnds());
     },
     reconnectToStream: async () => null,
   };

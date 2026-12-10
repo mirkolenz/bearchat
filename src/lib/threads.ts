@@ -332,6 +332,17 @@ export function threadSaver(id: string, loaded: LoadedThread, onConflict: () => 
         return;
       }
 
+      const saved = base.messages;
+
+      // A save without changed messages, such as before a reply is continued, keeps the revision,
+      // which would otherwise conflict with other tabs. Settings are updated separately, see updateThread.
+      if (
+        saved?.length === messages.length &&
+        messages.every((message, position) => message === saved[position])
+      ) {
+        return;
+      }
+
       const result = await writeChat(id, settings, messages, base);
 
       if (result === "changed") {
