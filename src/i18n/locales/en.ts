@@ -216,6 +216,12 @@ export const en = {
     search: "Search",
     empty: "Nothing found.",
     insert: "Insert",
+    header: "Header of {{name}}",
+    headerHint: "Sent with every request, for servers that take a key. Kept in this tab only.",
+    headerName: "Header",
+    headerValue: "Value",
+    headerInvalid: "The browser cannot send this header",
+    removeHeader: "Remove header",
   },
   skills: {
     title: "Skills",
@@ -262,7 +268,7 @@ export const en = {
     },
     mcpServers: "MCP servers",
     mcpServersHint:
-      "Servers must allow cross-origin requests and need no authentication. Their tools are prefixed with the server name.",
+      "Servers must allow cross-origin requests. Their tools are prefixed with the server name.",
     serverName: "Server name",
     serverNameInvalid: "Use up to 16 letters, digits or hyphens",
     serverNameUsed: "This name is already used",

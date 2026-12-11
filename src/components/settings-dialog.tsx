@@ -1,5 +1,5 @@
-import { PlusIcon, XIcon } from "lucide-react";
-import { type KeyboardEvent, useState } from "react";
+import { KeyRoundIcon, PlusIcon, XIcon } from "lucide-react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, useState } from "react";
 import { z } from "zod";
 
 import { DataSection } from "@/components/data-section";
@@ -32,6 +32,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { t } from "@/i18n";
+import { headerSchema, serverHeader, setServerHeader } from "@/lib/mcp";
 import {
   jsonSchema,
   mcpServerNameSchema,
@@ -82,8 +83,165 @@ function issue(schema: z.ZodType, text: string, message: string): string | undef
   return text === "" || schema.safeParse(text).success ? undefined : message;
 }
 
-/** One row per server with a toggle, plus fields that add a server under a new name. */
+/** The header with the key of a server that takes one. */
+function HeaderDialog({ name, url, onClose }: { name: string; url: string; onClose: () => void }) {
+  const [header] = useState(() => serverHeader(url));
+  const [headerName, setHeaderName] = useState(header?.name ?? "Authorization");
+  const [headerValue, setHeaderValue] = useState(header?.value ?? "");
+  const draft = { name: headerName.trim(), value: headerValue.trim() };
+  const error =
+    draft.name !== "" && draft.value !== "" && !headerSchema.safeParse(draft).success
+      ? t(($) => $.mcp.headerInvalid)
+      : undefined;
+
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+
+    if (error === undefined) {
+      setServerHeader(url, draft);
+      onClose();
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogPanel>
+        <form onSubmit={save} className="contents">
+          <DialogHeader>
+            <DialogTitle>{t(($) => $.mcp.header, { name })}</DialogTitle>
+            <DialogDescription>{t(($) => $.mcp.headerHint)}</DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="header-name">{t(($) => $.mcp.headerName)}</FieldLabel>
+                <Input
+                  id="header-name"
+                  required
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  value={headerName}
+                  onChange={(event) => setHeaderName(event.target.value)}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="header-value">{t(($) => $.mcp.headerValue)}</FieldLabel>
+                <Input
+                  id="header-value"
+                  type="password"
+                  required
+                  placeholder="Bearer …"
+                  value={headerValue}
+                  onChange={(event) => setHeaderValue(event.target.value)}
+                />
+              </Field>
+              <FieldError>{error}</FieldError>
+            </FieldGroup>
+          </DialogBody>
+          <DialogFooter>
+            {header && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setServerHeader(url, undefined);
+                  onClose();
+                }}
+              >
+                {t(($) => $.mcp.removeHeader)}
+              </Button>
+            )}
+            <Button type="submit" disabled={error !== undefined}>
+              {t(($) => $.common.save)}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogPanel>
+    </Dialog>
+  );
+}
+
+/** A server with its header, plus a toggle and removal if not locked. */
+function McpServerRow({
+  name,
+  url,
+  children,
+}: {
+  name: string;
+  url: string;
+  children?: ReactNode;
+}) {
+  const [editing, setEditing] = useState(false);
+
+  return (
+    <Item variant="outline" size="xs">
+      <ItemContent className="min-w-0">
+        <ItemTitle>{name}</ItemTitle>
+        <ItemDescription className="truncate font-mono text-xs">{url}</ItemDescription>
+      </ItemContent>
+      <ItemActions className="gap-3">
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={t(($) => $.mcp.header, { name })}
+          onClick={() => setEditing(true)}
+        >
+          <KeyRoundIcon />
+        </Button>
+        {children}
+      </ItemActions>
+      {editing && <HeaderDialog name={name} url={url} onClose={() => setEditing(false)} />}
+    </Item>
+  );
+}
+
+/** One row per server, with a switch and removal unless the servers are locked. */
 function McpServerList({
+  servers,
+  locked,
+  onChange,
+}: {
+  servers: McpServers;
+  locked: boolean;
+  onChange: (servers: McpServers) => void;
+}) {
+  return (
+    <ItemGroup className="gap-2">
+      {Object.entries(servers).map(([key, server]) => (
+        // remounted when the URL changes, so an open header dialog cannot save its draft for another server
+        <McpServerRow key={`${key} ${server.url}`} name={key} url={server.url}>
+          {!locked && (
+            <>
+              <Switch
+                aria-label={t(($) => $.settings.enableServer, { name: key })}
+                checked={server.enabled}
+                onCheckedChange={(enabled) =>
+                  onChange({ ...servers, [key]: { ...server, enabled } })
+                }
+              />
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t(($) => $.settings.removeServer, { name: key })}
+                onClick={() =>
+                  onChange(
+                    Object.fromEntries(Object.entries(servers).filter(([other]) => other !== key)),
+                  )
+                }
+              >
+                <XIcon />
+              </Button>
+            </>
+          )}
+        </McpServerRow>
+      ))}
+    </ItemGroup>
+  );
+}
+
+/** Fields that add a server under a new name. */
+function AddMcpServer({
   servers,
   onChange,
 }: {
@@ -124,43 +282,6 @@ function McpServerList({
 
   return (
     <>
-      {Object.keys(servers).length > 0 && (
-        <ItemGroup className="gap-2">
-          {Object.entries(servers).map(([key, server]) => (
-            <Item key={key} variant="outline" size="xs">
-              <ItemContent className="min-w-0">
-                <ItemTitle>{key}</ItemTitle>
-                <ItemDescription className="truncate font-mono text-xs">
-                  {server.url}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions className="gap-3">
-                <Switch
-                  aria-label={t(($) => $.settings.enableServer, { name: key })}
-                  checked={server.enabled}
-                  onCheckedChange={(enabled) =>
-                    onChange({ ...servers, [key]: { ...server, enabled } })
-                  }
-                />
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={t(($) => $.settings.removeServer, { name: key })}
-                  onClick={() =>
-                    onChange(
-                      Object.fromEntries(
-                        Object.entries(servers).filter(([other]) => other !== key),
-                      ),
-                    )
-                  }
-                >
-                  <XIcon />
-                </Button>
-              </ItemActions>
-            </Item>
-          ))}
-        </ItemGroup>
-      )}
       {/* stacked on phones, where a row leaves the URL too little room */}
       <div className="flex flex-col gap-2 sm:flex-row">
         <Input
@@ -223,14 +344,24 @@ function SettingsFields() {
             />
           </Field>
         ))}
-      {!lockedSettings.has("mcpServers") && (
+      {/* locked servers are listed for their headers */}
+      {(!lockedSettings.has("mcpServers") || Object.keys(settings.mcpServers).length > 0) && (
         <Field>
           <FieldLabel htmlFor="mcp-servers">{t(($) => $.settings.mcpServers)}</FieldLabel>
           <FieldDescription>{t(($) => $.settings.mcpServersHint)}</FieldDescription>
-          <McpServerList
-            servers={settings.mcpServers}
-            onChange={(mcpServers) => updateUserSettings({ mcpServers })}
-          />
+          {Object.keys(settings.mcpServers).length > 0 && (
+            <McpServerList
+              servers={settings.mcpServers}
+              locked={lockedSettings.has("mcpServers")}
+              onChange={(mcpServers) => updateUserSettings({ mcpServers })}
+            />
+          )}
+          {!lockedSettings.has("mcpServers") && (
+            <AddMcpServer
+              servers={settings.mcpServers}
+              onChange={(mcpServers) => updateUserSettings({ mcpServers })}
+            />
+          )}
         </Field>
       )}
       {!lockedSettings.has("instructions") && (

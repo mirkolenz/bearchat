@@ -23,7 +23,7 @@ It runs entirely in the browser, so any static file server can host it.
   Attachments belong to a single chat, while files persist across chats.
   The model reads at most a tenth of the context window of each tool result, its start and end with a note on what was cut, while the chat keeps the whole result.
 - The system prompt and the tool definitions only change with the settings, the skills and the MCP servers, while user messages start with the time they were sent, so servers reuse the cached prompt prefix across the replies, summaries and agents of a chat.
-- MCP servers over Streamable HTTP, both the stateless protocol revision 2026-07-28 and earlier ones: tools, server instructions, resources and resource templates attached from the paperclip and converted like attachments, prompts inserted with `/`, completions for their arguments, and forms when a server asks for input.
+- MCP servers over Streamable HTTP, both the stateless protocol revision 2026-07-28 and earlier ones: tools, server instructions, resources and resource templates attached from the paperclip and converted like attachments, prompts inserted with `/`, completions for their arguments, forms when a server asks for input, and a header with a key for servers that need one.
 - [Agent Skills](https://agentskills.io) from folders such as `skills/pdf` with a `SKILL.md` in the files, named after their folder.
   Like the instructions of MCP servers, the system prompt lists the skills with the descriptions from their frontmatter, and the model reads a skill's files with the file tools when a task matches it.
   Users ask for a skill with `/`, which inserts a request to use it into the message.
@@ -101,11 +101,14 @@ Settings are resolved from these layers, later ones take precedence:
 | `agentTools`   | `true`               | Agents that work on tasks in a conversation of their own, shown in their tool calls.         |
 | `mcpServers`   | `{}`                 | MCP servers by name, e.g. `{"docs": {"url": "https://example.org/mcp"}}`, see below.         |
 
-MCP servers must allow cross-origin requests, need no authentication, and are added by their exact URL, since redirects are rejected.
+MCP servers must allow cross-origin requests, also with the header that carries a key, and are added by their exact URL, since redirects are rejected.
 Servers of revisions before 2026-07-28 that use sessions must also expose the `Mcp-Session-Id` header.
 Servers that run locally over stdio need a bridge that serves them over HTTP.
 Their names have up to 16 letters, digits or hyphens, and prefix the server's tools, such as `docs__search`.
 Each server can be switched off with `"enabled": false`.
+
+Servers that need authentication take a header with a key, such as `Authorization: Bearer …`, entered with the key button of the server in the settings.
+Servers that only offer OAuth are not supported.
 
 Tools need a server with tool calling, for example vLLM with `--enable-auto-tool-choice` and a `--tool-call-parser`.
 
@@ -162,4 +165,6 @@ For other web servers, [`nix/module.nix`](nix/module.nix) shows the required rou
 - MCP tools are prefixed with their server name, such as `docs__search`, so no tool can replace another or inherit its approval.
   Approvals are bound to the URL of the server that requested them and are denied if the server name refers to another URL meanwhile.
 - MCP servers can only ask for input while one of their tool calls, prompts or resource reads runs.
+- Headers with the keys of MCP servers live in the tab's sessionStorage only, like the token in token mode, and are dropped once their server is removed, on sign-out and on reset.
+  No browser storage keeps keys from scripts on the page, so the Content Security Policy is their protection.
 - Dictation only runs on-device, so audio never leaves the browser.

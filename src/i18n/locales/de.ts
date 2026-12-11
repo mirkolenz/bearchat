@@ -218,6 +218,13 @@ export const de: Translations = {
     search: "Suchen",
     empty: "Nichts gefunden.",
     insert: "Einfügen",
+    header: "Header von {{name}}",
+    headerHint:
+      "Wird mit jeder Anfrage gesendet, für Server, die einen Schlüssel erwarten. Nur in diesem Tab gespeichert.",
+    headerName: "Header",
+    headerValue: "Wert",
+    headerInvalid: "Der Browser kann diesen Header nicht senden",
+    removeHeader: "Header entfernen",
   },
   skills: {
     title: "Skills",
@@ -265,7 +272,7 @@ export const de: Translations = {
     },
     mcpServers: "MCP-Server",
     mcpServersHint:
-      "Server müssen Cross-Origin-Anfragen erlauben und dürfen keine Authentifizierung erfordern. Ihren Tools wird der Servername vorangestellt.",
+      "Server müssen Cross-Origin-Anfragen erlauben. Ihren Tools wird der Servername vorangestellt.",
     serverName: "Servername",
     serverNameInvalid: "Verwenden Sie bis zu 16 Buchstaben, Ziffern oder Bindestriche",
     serverNameUsed: "Dieser Name wird bereits verwendet",

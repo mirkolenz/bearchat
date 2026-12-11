@@ -1,9 +1,7 @@
 import { db } from "@/lib/db";
 import { clearFiles } from "@/lib/files";
+import { removeKeys } from "@/lib/storage-keys";
 import { throwRejected } from "@/lib/utils";
-
-// Keys of localStorage and sessionStorage, such as the settings and the token, share this namespace.
-const keyPrefix = "bearchat:";
 
 /**
  * Deletes everything the app keeps in this browser and starts over.
@@ -11,11 +9,8 @@ const keyPrefix = "bearchat:";
  * so it also works when the app failed to start.
  */
 export async function resetApp(): Promise<void> {
-  for (const storage of [localStorage, sessionStorage]) {
-    for (const key of Object.keys(storage).filter((key) => key.startsWith(keyPrefix))) {
-      storage.removeItem(key);
-    }
-  }
+  removeKeys(localStorage);
+  removeKeys(sessionStorage);
 
   // each store is cleared even if another one fails, such as a database that cannot be opened
   throwRejected(

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { t } from "@/i18n";
 import { config } from "@/lib/config";
 import { jsonSchema, reasoningLevels } from "@/lib/schemas";
+import { removeKeys } from "@/lib/storage-keys";
 import { errorMessage } from "@/lib/utils";
 
 const connectionSchema = z.object({ baseURL: z.string(), apiKey: z.string().optional() });
@@ -176,7 +177,8 @@ export async function signIn(serverURL: string, token: string): Promise<Session>
 }
 
 export async function signOut(): Promise<void> {
-  sessionStorage.removeItem(credentialsKey);
+  // the tab's secrets, the token as well as the keys of MCP servers
+  removeKeys(sessionStorage);
 
   if (config.auth === "cookie") {
     const response = await fetch(logoutPath, { method: "POST" });

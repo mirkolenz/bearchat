@@ -12,8 +12,27 @@ import { t } from "@/i18n";
 import { storeFile } from "@/lib/blobs";
 import { convertFile } from "@/lib/convert";
 import { requestInput } from "@/lib/elicitation";
+import { serverRecords } from "@/lib/server-storage";
 import type { Settings } from "@/lib/settings";
 import { embeddedFile, type McpContent, mcpContentTool } from "@/lib/tools/content";
+
+/** Whether the browser can send the header, which it checks before any request. */
+function isSendable({ name, value }: { name: string; value: string }): boolean {
+  try {
+    return value !== "" && new Headers([[name, value]]).has(name);
+  } catch {
+    return false;
+  }
+}
+
+export const headerSchema = z.object({ name: z.string(), value: z.string() }).refine(isSendable);
+type ServerHeader = z.infer<typeof headerSchema>;
+
+// Headers with the key of servers that take one, in sessionStorage only like the inference token,
+// so they end with the tab and never reach exports.
+const headers = serverRecords(sessionStorage, "bearchat:mcp-headers", headerSchema);
+
+export const serverHeader = headers.get;
 
 // One client per URL, shared by every name the URL is listed under, so renaming or duplicating a server reuses it.
 // A failed connection is retried on the next use.
@@ -79,11 +98,13 @@ function trackCalls(url: string, tool: Tool): Tool {
 }
 
 async function connect(url: string): Promise<MCPClient> {
+  const header = headers.get(url);
   const open = (protocolVersionDiscovery: boolean) =>
     createMCPClient({
       transport: {
         type: "http",
         url,
+        headers: header && { [header.name]: header.value },
         // a restarted server of an older protocol revision forgets its sessions, so the next use connects again
         onSessionExpired: () => forget(url),
       },
@@ -237,7 +258,9 @@ export type ServerErrorHandler = (server: string, error: unknown) => void;
  */
 export async function serverTools(settings: Settings, onError: ServerErrorHandler) {
   const servers = enabledServers(settings);
+  const configured = new Set(Object.values(settings.mcpServers).map((server) => server.url));
   closeUnused(new Set(servers.map((server) => server.url)));
+  headers.retain(configured);
   const listed = await Promise.all(
     servers.map(async ({ name, url }) => {
       try {
@@ -418,4 +441,10 @@ export async function getPrompt(
       parts: [await promptPart(message)],
     })),
   );
+}
+
+/** Sends the header with the server's key from now on, or stops sending it. */
+export function setServerHeader(url: string, header: ServerHeader | undefined) {
+  headers.set(url, header);
+  forget(url);
 }
