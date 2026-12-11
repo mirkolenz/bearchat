@@ -63,18 +63,14 @@ import { dataURL, imageFormat, isImageName, preloadConverter } from "@/lib/conve
 import {
   addEntries,
   addFolder,
-  baseName,
   deleteFiles,
-  isInside,
-  joinPath,
-  outermostPaths,
-  parentPath,
   readBlob,
   renameFile,
   type StoredEntry,
   type StoredPath,
   useFilePaths,
 } from "@/lib/files";
+import { baseName, isInside, joinPath, outermostPaths, parentPath } from "@/lib/paths";
 import { carriesFiles, droppedEntries, selectedFiles } from "@/lib/uploads";
 import { cn, downloadFile } from "@/lib/utils";
 

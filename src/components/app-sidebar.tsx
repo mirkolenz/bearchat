@@ -37,7 +37,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { t } from "@/i18n";
-import { toMarkdown } from "@/lib/chat";
+import { toMarkdown } from "@/lib/messages";
 import { config } from "@/lib/config";
 import { signOut } from "@/lib/connection";
 import { deleteThreads, downloadBackup, loadThread, updateThread, useThreads } from "@/lib/threads";

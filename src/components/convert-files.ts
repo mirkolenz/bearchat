@@ -1,7 +1,8 @@
 import { toastError } from "@/components/toaster";
 import { t } from "@/i18n";
 import { convertFile } from "@/lib/convert";
-import { isStoredFile, joinPath, parentPath, type StoredEntry } from "@/lib/files";
+import { isStoredFile, type StoredEntry } from "@/lib/files";
+import { joinPath, parentPath } from "@/lib/paths";
 import { extractArchive, isArchive, isJunk } from "@/lib/uploads";
 import { settleConcurrently } from "@/lib/utils";
 

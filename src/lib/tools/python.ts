@@ -6,13 +6,13 @@ import {
   deleteEntry,
   entryKind,
   listPaths,
-  pathNames,
   readBlob,
   readFile,
   renameFile,
   type WritePosition,
   writeFile,
 } from "@/lib/files";
+import { pathNames } from "@/lib/paths";
 import { errorMessage, lazy } from "@/lib/utils";
 
 // Monty is loaded on first use, since its WebAssembly build is large.

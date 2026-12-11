@@ -37,16 +37,16 @@ import { Spinner } from "@/components/ui/spinner";
 import { reportServerError, toastError } from "@/components/toaster";
 import { t } from "@/i18n";
 import { isTouchScreen } from "@/lib/pointer";
+import { type McpServer } from "@/lib/mcp";
 import {
   complete,
   type CompletionRef,
   getPrompt,
   listPrompts,
   listResources,
-  type McpServer,
   type PromptMessages,
   readResource,
-} from "@/lib/mcp";
+} from "@/lib/mcp-prompts";
 import type { Skill } from "@/lib/skills";
 import { expandTemplate, templateVariables } from "@/lib/uri-template";
 import { errorMessage } from "@/lib/utils";

@@ -1,21 +1,18 @@
 import {
-  type CompleteRequestParams,
   createMCPClient,
   ElicitationRequestSchema,
   type MCPClient,
   MCPClientError,
 } from "@ai-sdk/mcp";
-import type { FileUIPart, TextUIPart, Tool, ToolSet } from "ai";
+import type { Tool, ToolSet } from "ai";
 import { z } from "zod";
 
 import { t } from "@/i18n";
-import { storeFile } from "@/lib/blobs";
-import { convertFile } from "@/lib/convert";
 import { requestInput } from "@/lib/elicitation";
 import { serverRecords } from "@/lib/server-storage";
 import type { Settings } from "@/lib/settings";
 import { changedTools, forgetPins, type ToolPins, toolPins } from "@/lib/tool-pins";
-import { embeddedFile, type McpContent, mcpContentTool } from "@/lib/tools/content";
+import { mcpContentTool } from "@/lib/tools/content";
 
 /** Whether the browser can send the header, which it checks before any request. */
 function isSendable({ name, value }: { name: string; value: string }): boolean {
@@ -56,7 +53,7 @@ const ttlSchema = z
   .catch(5 * 60_000);
 // Bounds the requests that never wait for the user, so that a server that never answers cannot stall them.
 // Tool calls, prompts and resource reads are unbounded, since they may wait for the user's input to a server.
-const requestOptions = { timeout: 10_000 };
+export const requestOptions = { timeout: 10_000 };
 
 // The server's URL and the tool's fingerprint in the metadata of its tools, which their calls record.
 const definitionKey = "bearchat/definition";
@@ -73,7 +70,7 @@ export function toolDefinition(metadata: Tool["metadata"]) {
 const runningRequests = new Map<string, { count: number; ended: AbortController }>();
 
 /** Runs a request of the client while which the server may ask for input. */
-async function whileRunning<T>(url: string, request: () => Promise<T>): Promise<T> {
+export async function whileRunning<T>(url: string, request: () => Promise<T>): Promise<T> {
   const running = runningRequests.get(url) ?? { count: 0, ended: new AbortController() };
   running.count += 1;
   runningRequests.set(url, running);
@@ -140,7 +137,7 @@ function remember<T>(cache: Map<string, Promise<T>>, key: string, pending: Promi
   return pending;
 }
 
-function client(url: string): Promise<MCPClient> {
+export function client(url: string): Promise<MCPClient> {
   return clients.get(url) ?? remember(clients, url, connect(url));
 }
 
@@ -148,7 +145,7 @@ function client(url: string): Promise<MCPClient> {
 const maxPages = 100;
 
 /** Collects every page of a paginated list, rejecting one whose cursors repeat or never end. */
-async function allPages<T extends { nextCursor?: string }>(
+export async function allPages<T extends { nextCursor?: string }>(
   list: (cursor: string | undefined) => Promise<T>,
 ): Promise<T[]> {
   let page = await list(undefined);
@@ -292,161 +289,6 @@ export async function serverTools(settings: Settings, onError: ServerErrorHandle
     tools: listed.flatMap((server) => server.tools),
     instructions: listed.flatMap((server) => server.instructions ?? []),
   };
-}
-
-type Capability = "prompts" | "resources";
-
-/** Runs a request on every server that declares the capability, skipping and reporting servers that fail. */
-async function eachServer<T>(
-  servers: McpServer[],
-  capability: Capability,
-  request: (mcp: MCPClient, server: McpServer) => Promise<T>,
-  onError: ServerErrorHandler,
-): Promise<T[]> {
-  const results = await Promise.all(
-    servers.map(async (server) => {
-      try {
-        const mcp = await client(server.url);
-        return mcp.initializeResult.capabilities[capability] ? [await request(mcp, server)] : [];
-      } catch (error) {
-        onError(server.name, error);
-        return [];
-      }
-    }),
-  );
-  return results.flat();
-}
-
-export async function listPrompts(servers: McpServer[], onError: ServerErrorHandler) {
-  const listed = await eachServer(
-    servers,
-    "prompts",
-    async (mcp, server) =>
-      (await allPages((cursor) => mcp.listPrompts({ params: { cursor }, options: requestOptions })))
-        .flatMap((page) => page.prompts)
-        .map((prompt) => ({ server, prompt })),
-    onError,
-  );
-  return listed.flat();
-}
-
-export async function listResources(servers: McpServer[], onError: ServerErrorHandler) {
-  const listed = await eachServer(
-    servers,
-    "resources",
-    async (mcp, server) => {
-      const [pages, templates] = await Promise.all([
-        allPages((cursor) => mcp.listResources({ params: { cursor }, options: requestOptions })),
-        // only the first page, since the AI SDK's client takes no cursor for templates
-        mcp
-          .listResourceTemplates({ options: requestOptions })
-          .catch(() => ({ resourceTemplates: [] })),
-      ]);
-      return {
-        resources: pages
-          .flatMap((page) => page.resources)
-          .map((resource) => ({ server, resource })),
-        templates: templates.resourceTemplates.map((template) => ({ server, template })),
-      };
-    },
-    onError,
-  );
-  return {
-    resources: listed.flatMap((server) => server.resources),
-    templates: listed.flatMap((server) => server.templates),
-  };
-}
-
-export type CompletionRef = CompleteRequestParams["ref"];
-
-/** Suggestions for an argument of a prompt or resource template, empty if the server offers none. */
-export async function complete(
-  server: McpServer,
-  ref: CompletionRef,
-  argument: string,
-  value: string,
-  context: Record<string, string>,
-): Promise<string[]> {
-  try {
-    const mcp = await client(server.url);
-
-    if (!mcp.initializeResult.capabilities.completions) {
-      return [];
-    }
-
-    const result = await mcp.complete({
-      ref,
-      argument: { name: argument, value },
-      context: { arguments: context },
-      options: requestOptions,
-    });
-    return result.completion.values;
-  } catch {
-    // suggestions are optional, so a failure only leaves them out
-    return [];
-  }
-}
-
-type PromptMessage = Awaited<ReturnType<MCPClient["getPrompt"]>>["messages"][number];
-
-/** Converts embedded MCP content the same way as an attached file. */
-async function embeddedPart(content: McpContent, name: string): Promise<FileUIPart> {
-  const file = embeddedFile(content);
-
-  if (file === undefined) {
-    throw new Error(t(($) => $.errors.noContent, { name }));
-  }
-
-  return storeFile(await convertFile(file));
-}
-
-export async function readResource(
-  server: McpServer,
-  uri: string,
-  signal: AbortSignal,
-): Promise<FileUIPart[]> {
-  const mcp = await client(server.url);
-  const result = await whileRunning(server.url, () =>
-    mcp.readResource({ uri, options: { signal } }),
-  );
-  return Promise.all(
-    result.contents.map((resource) =>
-      embeddedPart({ type: "resource", resource }, resource.name ?? resource.uri),
-    ),
-  );
-}
-
-async function promptPart({ content }: PromptMessage): Promise<TextUIPart | FileUIPart> {
-  switch (content.type) {
-    case "text":
-      return { type: "text", text: content.text };
-    case "image":
-      return embeddedPart(content, "image");
-    case "resource":
-      return embeddedPart(content, content.resource.name ?? content.resource.uri);
-    case "resource_link":
-      return { type: "text", text: content.uri };
-  }
-}
-
-export type PromptMessages = { role: "user" | "assistant"; parts: (TextUIPart | FileUIPart)[] }[];
-
-export async function getPrompt(
-  server: McpServer,
-  name: string,
-  args: Record<string, string>,
-  signal: AbortSignal,
-): Promise<PromptMessages> {
-  const mcp = await client(server.url);
-  const result = await whileRunning(server.url, () =>
-    mcp.getPrompt({ name, arguments: args, options: { signal } }),
-  );
-  return Promise.all(
-    result.messages.map(async (message) => ({
-      role: message.role,
-      parts: [await promptPart(message)],
-    })),
-  );
 }
 
 /** Sends the header with the server's key from now on, or stops sending it. */

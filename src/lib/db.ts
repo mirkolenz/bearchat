@@ -1,7 +1,7 @@
 import { Dexie, type EntityTable, type Table } from "dexie";
 import type { z } from "zod";
 
-import type { ChatMessage } from "@/lib/chat";
+import type { ChatMessage } from "@/lib/messages";
 import type { threadSchema } from "@/lib/schemas";
 
 export type Thread = z.infer<typeof threadSchema>;

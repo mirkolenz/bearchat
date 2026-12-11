@@ -4,14 +4,8 @@ import { useEffect, useState } from "react";
 import { parse } from "yaml";
 import { z } from "zod";
 
-import {
-  baseName,
-  fileRevision,
-  listPaths,
-  parentPath,
-  readFile,
-  useFileRevision,
-} from "@/lib/files";
+import { fileRevision, listPaths, readFile, useFileRevision } from "@/lib/files";
+import { baseName, parentPath } from "@/lib/paths";
 import type { Settings } from "@/lib/settings";
 
 export interface Skill {

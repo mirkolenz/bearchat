@@ -3,14 +3,8 @@ import { type FileUIPart, isFileUIPart } from "ai";
 import { ArrowUpIcon, GhostIcon, ListTodoIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import {
-  Action,
-  ChatMessageView,
-  CopyButton,
-  type Responses,
-  TodoItems,
-  todoProgress,
-} from "@/components/chat-message";
+import { Action, ChatMessageView, CopyButton } from "@/components/chat-message";
+import { type Responses, TodoItems, todoProgress } from "@/components/message-parts";
 import { Logo } from "@/components/logo";
 import {
   compactChat,
@@ -47,18 +41,19 @@ import { toast } from "@/components/ui/toast";
 import { TraceLine, TraceTitle } from "@/components/ui/trace";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { t } from "@/i18n";
+import { continueRequest } from "@/lib/chat";
 import {
   awaitsUser,
   type ChatMessage,
-  continueRequest,
   isCheckpoint,
   messageText,
   userMessage,
-} from "@/lib/chat";
+} from "@/lib/messages";
 import { config } from "@/lib/config";
 import type { Session } from "@/lib/connection";
 import { errorReport } from "@/lib/errors";
-import { type PromptMessages, serverTools } from "@/lib/mcp";
+import { serverTools } from "@/lib/mcp";
+import { type PromptMessages } from "@/lib/mcp-prompts";
 import { openThread, type Route } from "@/lib/route";
 import { chatSettingsSchema } from "@/lib/schemas";
 import { type Settings, updateUserSettings, useChatSettings } from "@/lib/settings";

@@ -1,7 +1,7 @@
 import { getToolName, isToolUIPart, lastAssistantMessageIsCompleteWithToolCalls, tool } from "ai";
 import { z } from "zod";
 
-import type { ChatMessage } from "@/lib/chat";
+import type { ChatMessage } from "@/lib/messages";
 
 export const askToolName = "ask_user";
 

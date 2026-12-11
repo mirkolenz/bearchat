@@ -1,7 +1,7 @@
 import { getToolName, isTextUIPart, tool } from "ai";
 import { z } from "zod";
 
-import type { ChatMessage } from "@/lib/chat";
+import type { ChatMessage } from "@/lib/messages";
 import type { ReasoningLevel } from "@/lib/schemas";
 import type { ToolPart } from "@/lib/tools/calls";
 

@@ -1,7 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 
-import type { ChatMessage } from "@/lib/chat";
+import type { ChatMessage } from "@/lib/messages";
 import { toolCall } from "@/lib/tools/calls";
 
 export const todoToolName = "todo_write";

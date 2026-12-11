@@ -1,15 +1,8 @@
 // Uploads of files, folders and zip archives, whose files keep their paths relative to the folder they are added to.
 import { byteSize, decimalNumber, t } from "@/i18n";
 import { splitExtension } from "@/lib/convert";
-import {
-  baseName,
-  joinPath,
-  normalizePath,
-  parentPath,
-  pathNames,
-  type StoredEntry,
-  type StoredFile,
-} from "@/lib/files";
+import { type StoredEntry, type StoredFile } from "@/lib/files";
+import { baseName, joinPath, normalizePath, parentPath, pathNames } from "@/lib/paths";
 
 // clutter that operating systems and version control add to folders and archives
 const junkNames = new Set([

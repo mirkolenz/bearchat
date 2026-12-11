@@ -11,7 +11,7 @@ import {
   isCheckpoint,
   messageText,
   turns,
-} from "@/lib/chat";
+} from "@/lib/messages";
 import { dataURL } from "@/lib/convert";
 import { db, type MessageRow, type Thread } from "@/lib/db";
 import { backupSchema, chatSettingsSchema, metadataSchema, threadSchema } from "@/lib/schemas";

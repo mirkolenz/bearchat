@@ -4,17 +4,15 @@ import { type ChatStatus, lastAssistantMessageIsCompleteWithApprovalResponses } 
 import { reportServerError } from "@/components/toaster";
 import { toast } from "@/components/ui/toast";
 import { t } from "@/i18n";
+import { type ChatContext, createTransport, summarize } from "@/lib/chat";
 import {
-  type ChatContext,
   type ChatMessage,
   checkpointMessage,
-  createTransport,
   deriveTitle,
   needsCompaction,
   resumesAfterSummary,
   settleToolCalls,
-  summarize,
-} from "@/lib/chat";
+} from "@/lib/messages";
 import type { Session } from "@/lib/connection";
 import { errorReport } from "@/lib/errors";
 import { openThread } from "@/lib/route";
