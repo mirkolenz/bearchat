@@ -11,7 +11,6 @@ import {
 } from "@/components/ui/field";
 import { useConfirm } from "@/hooks/use-confirm";
 import { t } from "@/i18n";
-import { jsonSchema } from "@/lib/schemas";
 import { errorMessage } from "@/lib/utils";
 
 interface Status {
@@ -27,7 +26,7 @@ const actions = {
   },
   import: async (file: File) => {
     const { importThreads } = await import("@/lib/threads");
-    const count = await importThreads(jsonSchema.parse(await file.text()));
+    const count = await importThreads(await file.text());
     return t(($) => $.data.imported, { count });
   },
   reset: async () => {

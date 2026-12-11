@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { t } from "@/i18n";
 import { config } from "@/lib/config";
-import { jsonSchema, reasoningLevels } from "@/lib/schemas";
+import { jsonCodec, reasoningLevels } from "@/lib/schemas";
 import { removeKeys } from "@/lib/storage-keys";
 import { errorMessage } from "@/lib/utils";
 
@@ -44,7 +44,7 @@ const baseURLKey = "bearchat:baseURL";
 const loginPath = "auth/login";
 const logoutPath = "auth/logout";
 
-const storedConnectionSchema = jsonSchema.pipe(connectionSchema);
+const connectionCodec = jsonCodec(connectionSchema);
 
 class UnauthorizedError extends Error {
   override message = t(($) => $.errors.tokenRejected);
@@ -80,7 +80,7 @@ export function rememberedBaseURL(): string {
 function storedConnection(): Connection | undefined {
   // in cookie mode, only the proxy can read the token
   const value = config.auth === "cookie" ? null : sessionStorage.getItem(credentialsKey);
-  const credentials = value === null ? undefined : storedConnectionSchema.safeParse(value).data;
+  const credentials = value === null ? undefined : connectionCodec.safeParse(value).data;
 
   if (fixedBaseURL === undefined) {
     return credentials;
@@ -167,7 +167,7 @@ export async function signIn(serverURL: string, token: string): Promise<Session>
     apiKey: token || undefined,
   };
   const session = await openSession(connection);
-  sessionStorage.setItem(credentialsKey, JSON.stringify(connection));
+  sessionStorage.setItem(credentialsKey, connectionCodec.encode(connection));
 
   if (fixedBaseURL === undefined) {
     localStorage.setItem(baseURLKey, connection.baseURL);

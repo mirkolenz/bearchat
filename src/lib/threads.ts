@@ -1,6 +1,5 @@
 import { isFileUIPart, isToolUIPart, validateUIMessages } from "ai";
 import { Dexie, liveQuery } from "dexie";
-import type { z } from "zod";
 
 import { t } from "@/i18n";
 import { blobHash, loadBlob, persistBlobs, storeBlob } from "@/lib/blobs";
@@ -14,7 +13,13 @@ import {
 } from "@/lib/messages";
 import { dataURL } from "@/lib/convert";
 import { db, type MessageRow, type Thread } from "@/lib/db";
-import { backupSchema, chatSettingsSchema, metadataSchema, threadSchema } from "@/lib/schemas";
+import {
+  backupSchema,
+  chatSettingsSchema,
+  jsonCodec,
+  metadataSchema,
+  threadSchema,
+} from "@/lib/schemas";
 import type { ChatSettings } from "@/lib/settings";
 import { createStore } from "@/lib/store";
 import { agentReply } from "@/lib/tools/agents";
@@ -369,7 +374,10 @@ export function deleteThreads(ids: readonly string[]) {
 }
 
 /** Exports the given chats, or all of them, with their attachments embedded, independent of the database layout. */
-async function exportThreads(ids?: readonly string[]): Promise<z.infer<typeof backupSchema>> {
+const backupCodec = jsonCodec(backupSchema);
+
+/** The JSON of a backup of the given chats, or of all of them. */
+async function exportThreads(ids?: readonly string[]): Promise<string> {
   const selected = ids && new Set(ids);
   // content shared by several messages is encoded once
   const encode = memoize(async (url: string) => {
@@ -385,22 +393,22 @@ async function exportThreads(ids?: readonly string[]): Promise<z.infer<typeof ba
     ),
   }));
 
-  // parsed so that the export contains exactly what an import accepts
-  return backupSchema.parse({ app: "bearchat", version: 1, threads });
+  // encoded through the import's schema, so that the export contains exactly what an import accepts
+  return backupCodec.encode({ app: "bearchat", version: 1, threads });
 }
 
 /** Downloads a backup of the given chats, or of all of them, which importThreads restores. */
 export async function downloadBackup(ids?: readonly string[]): Promise<void> {
   downloadFile(
     `bearchat-${Temporal.Now.plainDateISO().toString()}.json`,
-    JSON.stringify(await exportThreads(ids)),
+    await exportThreads(ids),
     "application/json",
   );
 }
 
 /** Imports a backup, replacing chats with the same id. */
-export async function importThreads(data: unknown): Promise<number> {
-  const backup = backupSchema.parse(data);
+export async function importThreads(text: string): Promise<number> {
+  const backup = backupCodec.parse(text);
   const threads = await Promise.all(
     backup.threads.map(async ({ messages, settings, ...thread }) => {
       const validated = await validateMessages(messages);

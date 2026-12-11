@@ -5,15 +5,20 @@ import { z } from "zod";
 // The setting is global, and the config loads this module before anything is parsed.
 z.config({ jitless: true });
 
-/** Parses a JSON string, so that it can be piped into a schema of the expected shape. */
-export const jsonSchema = z.string().transform((text, context): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    context.addIssue({ code: "invalid_format", format: "json_string", input: text });
-    return z.NEVER;
-  }
-});
+/** A JSON string of a value of the schema, which parse decodes and encode writes, validating both ways. */
+export function jsonCodec<T extends z.ZodType>(schema: T) {
+  return z.codec(z.string(), schema, {
+    decode: (text, context) => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        context.issues.push({ code: "invalid_format", format: "json_string", input: text });
+        return z.NEVER;
+      }
+    },
+    encode: (value) => JSON.stringify(value),
+  });
+}
 
 // the reasons a reply can end for, see FinishReason of the AI SDK
 const finishReasons = [

@@ -4,7 +4,7 @@ import { config } from "@/lib/config";
 import type { Model } from "@/lib/connection";
 import {
   chatSettingsSchema,
-  jsonSchema,
+  jsonCodec,
   type ReasoningLevel,
   type SettingKey,
   settingsSchema,
@@ -61,11 +61,11 @@ export function resolveSettings(user: UserLayer, chat: ChatSettings = {}): Setti
 
 // Only the user's changes are stored, so later deployment or built-in changes still apply.
 const storageKey = "bearchat:settings";
-const userLayerSchema = jsonSchema.pipe(z.record(z.string(), z.unknown())).catch({});
+const storedUserLayer = jsonCodec(z.record(z.string(), z.unknown()));
 
 function readUserLayer(): UserLayer {
   const value = localStorage.getItem(storageKey);
-  return value === null ? {} : userLayerSchema.parse(value);
+  return (value === null ? undefined : storedUserLayer.safeParse(value).data) ?? {};
 }
 
 let userLayer = readUserLayer();
@@ -115,7 +115,7 @@ export function currentChatSettings(chat: ChatSettings, models: Model[]): Resolv
 
 export function updateUserSettings(patch: Partial<Settings>) {
   userLayer = { ...userLayer, ...patch };
-  localStorage.setItem(storageKey, JSON.stringify(userLayer));
+  localStorage.setItem(storageKey, storedUserLayer.encode(userLayer));
   publish();
 }
 

@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { t } from "@/i18n";
 import type { en } from "@/i18n/locales/en";
-import { jsonSchema } from "@/lib/schemas";
+import { jsonCodec } from "@/lib/schemas";
 import { errorMessage } from "@/lib/utils";
 
 /** A failed request, described for people, with its raw details for bug reports. */
@@ -13,7 +13,7 @@ const reportSchema = z.object({
   message: z.string().optional(),
   details: z.string(),
 });
-const encodedReportSchema = jsonSchema.pipe(reportSchema);
+const encodedReport = jsonCodec(reportSchema);
 
 export type ErrorReport = z.infer<typeof reportSchema>;
 
@@ -92,11 +92,11 @@ function describeError(error: unknown): ErrorReport {
 
 /** Encodes the report of an error as the error text of a UI message stream, which carries only a string. */
 export function encodeError(error: unknown): string {
-  return JSON.stringify(describeError(error));
+  return encodedReport.encode(describeError(error));
 }
 
 /** The report of an error, where the errors of a chat's stream arrive as their encoded text. */
 export function errorReport(error: unknown): ErrorReport {
-  const encoded = error instanceof Error ? encodedReportSchema.safeParse(error.message) : undefined;
+  const encoded = error instanceof Error ? encodedReport.safeParse(error.message) : undefined;
   return encoded?.data ?? describeError(error);
 }

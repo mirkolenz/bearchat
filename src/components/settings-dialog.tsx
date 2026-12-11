@@ -34,7 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { t } from "@/i18n";
 import { headerSchema, serverHeader, setServerHeader } from "@/lib/mcp";
 import {
-  jsonSchema,
+  jsonCodec,
   mcpServerNameSchema,
   mcpServerURLSchema,
   type SettingKey,
@@ -58,7 +58,7 @@ const tools = [
   "skillTools",
 ] as const satisfies SettingKey[];
 
-const requestBodySchema = jsonSchema.pipe(settingsSchema.shape.requestBody);
+const requestBodySchema = jsonCodec(settingsSchema.shape.requestBody);
 
 /** A text field that only saves values that pass its schema. */
 function useValidatedText<T>(initial: string, schema: z.ZodType<T>, save: (value: T) => void) {

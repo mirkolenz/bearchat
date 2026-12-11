@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { storeFile } from "@/lib/blobs";
 import { convertFile, fileText, imageFormat } from "@/lib/convert";
-import { jsonSchema } from "@/lib/schemas";
+import { jsonCodec } from "@/lib/schemas";
 import { errorMessage } from "@/lib/utils";
 
 const textPartSchema = z.object({ type: z.literal("text"), text: z.string() });
@@ -146,7 +146,7 @@ export function mcpContentTool(tool: Tool): Tool {
           content.some(
             (part) =>
               part.type === "text" &&
-              isDeepEqualData(jsonSchema.safeParse(part.text).data, structuredContent),
+              isDeepEqualData(jsonCodec(z.unknown()).safeParse(part.text).data, structuredContent),
           );
         return {
           content: included
