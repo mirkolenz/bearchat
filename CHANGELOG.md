@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.2](https://github.com/mirkolenz/bearchat/compare/v1.2.1...v1.2.2) (2026-12-11)
+
+### Bug Fixes
+
+* **mcp:** harden requests to servers of all protocol revisions ([d460d1e](https://github.com/mirkolenz/bearchat/commit/d460d1e8fbc9801843d6bc02e3be3c7024ec5cb3))
+* **mcp:** pin tool definitions and ask before running changed tools ([a443707](https://github.com/mirkolenz/bearchat/commit/a443707b85e001606f00891c2624450946c6dfe6))
+* **mcp:** send header with key to servers that need one ([765d6ee](https://github.com/mirkolenz/bearchat/commit/765d6eee8e8c16550d6c03bc157423ef0334ab64))
+
 ## [1.2.1](https://github.com/mirkolenz/bearchat/compare/v1.2.0...v1.2.1) (2026-12-10)
 
 ### Bug Fixes
