@@ -47,6 +47,7 @@ import {
   updateUserSettings,
   useUserSettings,
 } from "@/lib/settings";
+import { trustTools, useToolChanges } from "@/lib/tool-pins";
 import { cn } from "@/lib/utils";
 
 const tools = [
@@ -162,7 +163,7 @@ function HeaderDialog({ name, url, onClose }: { name: string; url: string; onClo
   );
 }
 
-/** A server with its header, plus a toggle and removal if not locked. */
+/** A server with its header and changed tools, plus a toggle and removal if not locked. */
 function McpServerRow({
   name,
   url,
@@ -173,14 +174,26 @@ function McpServerRow({
   children?: ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
+  const changes = useToolChanges().get(url);
+  const changed = changes?.names ?? [];
 
   return (
     <Item variant="outline" size="xs">
       <ItemContent className="min-w-0">
         <ItemTitle>{name}</ItemTitle>
         <ItemDescription className="truncate font-mono text-xs">{url}</ItemDescription>
+        {changed.length > 0 && (
+          <ItemDescription>
+            {t(($) => $.mcp.changedTools, { tools: changed.join(", ") })}
+          </ItemDescription>
+        )}
       </ItemContent>
       <ItemActions className="gap-3">
+        {changes && changed.length > 0 && (
+          <Button variant="outline" size="xs" onClick={() => trustTools(url, changes)}>
+            {t(($) => $.mcp.trust)}
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon-xs"
@@ -344,7 +357,7 @@ function SettingsFields() {
             />
           </Field>
         ))}
-      {/* locked servers are listed for their headers */}
+      {/* locked servers are listed for their headers and changed tools */}
       {(!lockedSettings.has("mcpServers") || Object.keys(settings.mcpServers).length > 0) && (
         <Field>
           <FieldLabel htmlFor="mcp-servers">{t(($) => $.settings.mcpServers)}</FieldLabel>

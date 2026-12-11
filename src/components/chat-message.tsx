@@ -441,17 +441,22 @@ function ToolCall({ part, responses }: { part: ToolPart; responses?: Responses }
       footer={
         part.state === "approval-requested" &&
         responses !== undefined && (
-          <div className="flex gap-2">
-            <Button size="sm" onClick={() => responses.onApprove(part.approval.id, true)}>
-              {t(($) => $.tool.approve)}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => responses.onApprove(part.approval.id, false)}
-            >
-              {t(($) => $.tool.deny)}
-            </Button>
+          <div className="flex flex-col gap-2">
+            {part.approval.reason && (
+              <p className="text-sm text-muted-foreground">{part.approval.reason}</p>
+            )}
+            <div className="flex gap-2">
+              <Button size="sm" onClick={() => responses.onApprove(part.approval.id, true)}>
+                {t(($) => $.tool.approve)}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => responses.onApprove(part.approval.id, false)}
+              >
+                {t(($) => $.tool.deny)}
+              </Button>
+            </div>
           </div>
         )
       }

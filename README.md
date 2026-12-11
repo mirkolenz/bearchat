@@ -163,7 +163,9 @@ For other web servers, [`nix/module.nix`](nix/module.nix) shows the required rou
 - `config.json` is for convenience, not access control, so access to models has to be enforced by the inference server.
 - Imported chats never carry a tool execution mode, and their approved but unexecuted tool calls are denied, so a shared backup cannot approve tools on its own.
 - MCP tools are prefixed with their server name, such as `docs__search`, so no tool can replace another or inherit its approval.
-  Approvals are bound to the URL of the server that requested them and are denied if the server name refers to another URL meanwhile.
+  Approvals are bound to the URL of the server and the definition of the tool they were requested for, and are denied if either changed meanwhile.
+- MCP tools run without approval only if their server marks them as read-only, and only while their definitions are unchanged.
+  The definitions a server lists first are pinned, and a tool that it adds or changes later, such as with new instructions in its description, asks for approval in every mode but `deny` until the changes are trusted in the settings.
 - MCP servers can only ask for input while one of their tool calls, prompts or resource reads runs.
 - Headers with the keys of MCP servers live in the tab's sessionStorage only, like the token in token mode, and are dropped once their server is removed, on sign-out and on reset.
   No browser storage keeps keys from scripts on the page, so the Content Security Policy is their protection.

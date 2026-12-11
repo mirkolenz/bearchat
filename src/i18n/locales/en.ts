@@ -222,6 +222,9 @@ export const en = {
     headerValue: "Value",
     headerInvalid: "The browser cannot send this header",
     removeHeader: "Remove header",
+    changedTools: "Changed tools: {{tools}}",
+    trust: "Trust",
+    toolChanged: "The MCP server changed this tool since you trusted it.",
   },
   skills: {
     title: "Skills",

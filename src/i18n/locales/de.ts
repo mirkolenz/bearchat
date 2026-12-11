@@ -225,6 +225,9 @@ export const de: Translations = {
     headerValue: "Wert",
     headerInvalid: "Der Browser kann diesen Header nicht senden",
     removeHeader: "Header entfernen",
+    changedTools: "Geänderte Tools: {{tools}}",
+    trust: "Vertrauen",
+    toolChanged: "Der MCP-Server hat dieses Tool geändert, seit Sie ihm vertraut haben.",
   },
   skills: {
     title: "Skills",

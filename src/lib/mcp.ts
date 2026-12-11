@@ -14,6 +14,7 @@ import { convertFile } from "@/lib/convert";
 import { requestInput } from "@/lib/elicitation";
 import { serverRecords } from "@/lib/server-storage";
 import type { Settings } from "@/lib/settings";
+import { changedTools, forgetPins, type ToolPins, toolPins } from "@/lib/tool-pins";
 import { embeddedFile, type McpContent, mcpContentTool } from "@/lib/tools/content";
 
 /** Whether the browser can send the header, which it checks before any request. */
@@ -40,8 +41,8 @@ const clients = new Map<string, Promise<MCPClient>>();
 
 interface ToolListing {
   tools: ToolSet;
-  // names of the server's tools that declare no side effects
-  readOnly: ReadonlySet<string>;
+  // also tells which tools declare no side effects
+  pins: ToolPins;
   expires: Temporal.Instant;
 }
 
@@ -57,12 +58,13 @@ const ttlSchema = z
 // Tool calls, prompts and resource reads are unbounded, since they may wait for the user's input to a server.
 const requestOptions = { timeout: 10_000 };
 
-// the key of the server's URL in the metadata of its tools, which their calls record
-const urlKey = "bearchat/serverURL";
+// The server's URL and the tool's fingerprint in the metadata of its tools, which their calls record.
+const definitionKey = "bearchat/definition";
+const definitionSchema = z.object({ url: z.string(), digest: z.string() });
 
-/** The URL of the server of an MCP tool or call, by its metadata, undefined for built-in tools. */
-export function toolServer(metadata: Tool["metadata"]) {
-  return metadata?.[urlKey];
+/** The server and definition of an MCP tool or call, by its metadata, undefined for built-in tools. */
+export function toolDefinition(metadata: Tool["metadata"]) {
+  return definitionSchema.safeParse(metadata?.[definitionKey]).data;
 }
 
 // Servers may only ask for input while handling a tool call, prompt or resource read,
@@ -171,7 +173,7 @@ async function listTools(url: string): Promise<ToolListing> {
 
   // servers that only offer prompts or resources reject listing tools
   if (!mcp.initializeResult.capabilities.tools) {
-    return { tools: {}, readOnly: new Set(), expires: Temporal.Now.instant() };
+    return { tools: {}, pins: {}, expires: Temporal.Now.instant() };
   }
 
   const pages = await allPages((cursor) =>
@@ -184,15 +186,16 @@ async function listTools(url: string): Promise<ToolListing> {
       .filter((definition) => definition.annotations?.readOnlyHint)
       .map((definition) => definition.name),
   );
+  const pins = await toolPins(tools, readOnly);
   return {
     tools: Object.fromEntries(
-      Object.entries(tools).map(([name, tool]) => [
-        name,
-        // the calls record the server's URL, which binds their approval to the server
-        mcpContentTool(trackCalls(url, { ...tool, metadata: { ...tool.metadata, [urlKey]: url } })),
-      ]),
+      Object.entries(tools).map(([name, tool]) => {
+        // the calls record the server and definition, which binds their approval to both
+        const metadata = { ...tool.metadata, [definitionKey]: { url, digest: pins[name].digest } };
+        return [name, mcpContentTool(trackCalls(url, { ...tool, metadata }))];
+      }),
     ),
-    readOnly,
+    pins,
     expires: Temporal.Now.instant().add({ milliseconds: ttlSchema.parse(pages[0].ttlMs) }),
   };
 }
@@ -261,19 +264,22 @@ export async function serverTools(settings: Settings, onError: ServerErrorHandle
   const configured = new Set(Object.values(settings.mcpServers).map((server) => server.url));
   closeUnused(new Set(servers.map((server) => server.url)));
   headers.retain(configured);
+  forgetPins(configured);
   const listed = await Promise.all(
     servers.map(async ({ name, url }) => {
       try {
-        const [{ tools, readOnly }, { instructions }] = await Promise.all([
+        const [{ tools, pins }, { instructions }] = await Promise.all([
           toolListing(url),
           client(url),
         ]);
+        const changed = changedTools(url, pins);
         return {
           instructions: instructions && `Instructions of the MCP server ${name}:\n${instructions}`,
           tools: Object.entries(tools).map(([tool, value]) => ({
             name: `${name}__${tool}`,
             value,
-            approved: readOnly.has(tool),
+            changed: changed.has(tool),
+            approved: pins[tool].readOnly && !changed.has(tool),
           })),
         };
       } catch (error) {

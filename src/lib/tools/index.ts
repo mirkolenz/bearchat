@@ -18,8 +18,8 @@ export function preloadTools(settings: Settings) {
 }
 
 /**
- * Collects the enabled tools, the names of those that run without approval,
- * and the instructions of the skills and servers. Agents start with runAgent, see createAgentTools.
+ * Collects the enabled tools, the names of those that run without approval and of the MCP tools
+ * that changed since the user trusted them, and the instructions of the skills and servers. Agents start with runAgent, see createAgentTools.
  * Agents themselves get none, so their tools fail where they would start agents or need the user.
  */
 export async function createTools(
@@ -53,6 +53,7 @@ export async function createTools(
       ...Object.keys(builtIn),
       ...servers.tools.filter((tool) => tool.approved).map((tool) => tool.name),
     ]),
+    changed: new Set(servers.tools.filter((tool) => tool.changed).map((tool) => tool.name)),
     instructions: [skills, ...servers.instructions],
   };
 }

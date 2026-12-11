@@ -11,6 +11,7 @@ import {
   type InferUIMessageChunk,
   type TextStreamPart,
   type ToolSet,
+  isDeepEqualData,
   isFileUIPart,
   isReasoningUIPart,
   isTextUIPart,
@@ -32,7 +33,7 @@ import { fileText } from "@/lib/convert";
 import { metadataSchema } from "@/lib/schemas";
 import type { Connection } from "@/lib/connection";
 import { encodeError } from "@/lib/errors";
-import { type ServerErrorHandler, toolServer } from "@/lib/mcp";
+import { type ServerErrorHandler, toolDefinition } from "@/lib/mcp";
 import type { ResolvedSettings } from "@/lib/settings";
 import { createTools } from "@/lib/tools";
 import { agentReply, type RunAgent, subagentPrompt } from "@/lib/tools/agents";
@@ -252,7 +253,7 @@ const approvals = {
 } as const;
 // agents run inside a tool call, where nobody can approve their calls
 const agentDenial = denied(
-  "Agents cannot ask for approval, so MCP tools with side effects are disabled for them",
+  "Agents cannot ask for approval, so MCP tools that need it are disabled for them",
 );
 
 // lets vLLM extend the last assistant message when a reply is continued
@@ -336,7 +337,7 @@ type AgentMode = "reply" | "continue" | "summarize";
  */
 async function createAgent(context: ChatContext, mode: AgentMode, subagent = false) {
   const { connection, settings, threadId, onServerError } = context;
-  const { tools, approved, instructions } = await createTools(
+  const { tools, approved, changed, instructions } = await createTools(
     settings,
     threadId,
     onServerError,
@@ -381,12 +382,28 @@ async function createAgent(context: ChatContext, mode: AgentMode, subagent = fal
             ({ steps }) => isContextFull(steps.at(-1)?.usage.totalTokens, settings.contextLength),
           ],
     experimental_download: blobDownloader(),
-    toolApproval: ({ toolCall }) =>
-      approved.has(toolCall.toolName)
-        ? "not-applicable"
-        : subagent && settings.mode === "ask"
-          ? agentDenial
-          : approvals[settings.mode],
+    toolApproval: ({ toolCall }) => {
+      const { toolName } = toolCall;
+
+      if (approved.has(toolName)) {
+        return "not-applicable";
+      }
+
+      const isChanged = changed.has(toolName);
+
+      // a tool that changed since the user trusted it asks even where tools run without approval
+      if (settings.mode === "deny" || (settings.mode === "allow" && !isChanged)) {
+        return approvals[settings.mode];
+      }
+
+      if (subagent) {
+        return agentDenial;
+      }
+
+      return isChanged
+        ? { type: "user-approval", reason: t(($) => $.mcp.toolChanged) }
+        : approvals.ask;
+    },
   });
 }
 
@@ -468,12 +485,15 @@ export function createTransport(
         continues ? "continue" : "reply",
         sent,
       );
-      // the user approved the calls for the server that requested them,
-      // which may no longer be the server of the tool with that name
+      // the user approved the calls for the server and tool definition they saw,
+      // which the tool with that name may no longer have
       const messages = prepared.map((message) =>
-        denyApprovals(message, "The MCP server changed since the call was requested", (part) => {
+        denyApprovals(message, "The MCP tool changed since the call was requested", (part) => {
           const tool: Tool | undefined = agent.tools[getToolName(part)];
-          return toolServer(part.toolMetadata) !== toolServer(tool?.metadata);
+          return !isDeepEqualData(
+            toolDefinition(part.toolMetadata),
+            toolDefinition(tool?.metadata),
+          );
         }),
       );
       const model = current.settings.model;
