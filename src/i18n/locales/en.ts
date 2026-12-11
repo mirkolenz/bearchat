@@ -295,6 +295,7 @@ export const en = {
     archiveTooLarge:
       "{{name}} is too large to extract, archives may hold up to {{entries}} files and {{size}}",
     noContent: "{{name}} has no content",
+    endlessPages: "The server's list does not end after {{count}} pages",
     summaryIncomplete: "The summary did not fit into the context window",
     notEmbedded: 'The chat "{{title}}" has content that is not embedded',
     missingContent: "Missing content: {{url}}",

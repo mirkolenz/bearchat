@@ -298,6 +298,7 @@ export const de: Translations = {
     archiveTooLarge:
       "{{name}} ist zu groß zum Entpacken, Archive dürfen höchstens {{entries}} Dateien und {{size}} enthalten",
     noContent: "{{name}} hat keinen Inhalt",
+    endlessPages: "Die Liste des Servers endet nicht nach {{count}} Seiten",
     summaryIncomplete: "Die Zusammenfassung passte nicht in das Kontextfenster",
     notEmbedded: "Der Chat „{{title}}“ enthält Inhalte, die nicht eingebettet sind",
     missingContent: "Fehlender Inhalt: {{url}}",

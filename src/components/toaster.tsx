@@ -22,6 +22,7 @@ import {
   toast,
 } from "@/components/ui/toast";
 import { t } from "@/i18n";
+import type { ServerErrorHandler } from "@/lib/mcp";
 import { cn, errorMessage } from "@/lib/utils";
 
 const icons: Record<string, { icon: LucideIcon; className?: string }> = {
@@ -46,6 +47,13 @@ const topStacking = cn(
 export function toastError(title: string, error: unknown) {
   toast.add({ type: "error", title, description: errorMessage(error) });
 }
+
+/** Reports an MCP server that cannot be reached. */
+export const reportServerError: ServerErrorHandler = (server, error) =>
+  toastError(
+    t(($) => $.chat.serverUnavailable, { server }),
+    error,
+  );
 
 function ToastList() {
   const { toasts } = ToastPrimitive.useToastManager();

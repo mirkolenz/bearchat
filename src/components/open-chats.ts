@@ -1,7 +1,7 @@
 import { Chat } from "@ai-sdk/react";
 import { type ChatStatus, lastAssistantMessageIsCompleteWithApprovalResponses } from "ai";
 
-import { toastError } from "@/components/toaster";
+import { reportServerError } from "@/components/toaster";
 import { toast } from "@/components/ui/toast";
 import { t } from "@/i18n";
 import {
@@ -17,7 +17,6 @@ import {
 } from "@/lib/chat";
 import type { Session } from "@/lib/connection";
 import { errorReport } from "@/lib/errors";
-import type { ServerErrorHandler } from "@/lib/mcp";
 import { openThread } from "@/lib/route";
 import { chatSettingsSchema, metadataSchema } from "@/lib/schemas";
 import { type ChatSettings, currentChatSettings, type ResolvedSettings } from "@/lib/settings";
@@ -45,12 +44,6 @@ const openChats = new Map<string, OpenChat>();
 
 // Streamed text arrives in many small chunks, so views of a chat re-render at most this often while it streams.
 export const renderInterval = 50;
-
-const reportServerError: ServerErrorHandler = (server, error) =>
-  toastError(
-    t(($) => $.chat.serverUnavailable, { server }),
-    error,
-  );
 
 /** Reports a failure of a chat, which is named since it may run in the background. */
 function reportFailure(

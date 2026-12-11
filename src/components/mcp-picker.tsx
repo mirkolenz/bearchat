@@ -34,7 +34,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { InputGroupButton } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
-import { toastError } from "@/components/toaster";
+import { reportServerError, toastError } from "@/components/toaster";
 import { t } from "@/i18n";
 import { isTouchScreen } from "@/lib/pointer";
 import {
@@ -71,7 +71,21 @@ interface PickerEntry<T> {
     value: string,
     context: Record<string, string>,
   ) => Promise<string[]>;
-  open: (values: Record<string, string>) => Promise<T>;
+  // the signal aborts once the user abandons the entry, which also ends the server's requests for input
+  open: (values: Record<string, string>, signal: AbortSignal) => Promise<T>;
+}
+
+/** A signal, read when a request starts, that aborts once the component unmounts. */
+function useUnmountSignal(): () => AbortSignal {
+  const controller = useRef<AbortController>(undefined);
+
+  useEffect(() => {
+    const current = new AbortController();
+    controller.current = current;
+    return () => current.abort();
+  }, []);
+
+  return () => controller.current?.signal ?? AbortSignal.abort();
 }
 
 /** Completions of a server for the arguments of the referenced prompt or resource template. */
@@ -82,7 +96,7 @@ const completer =
 
 /** The resources and resource templates of the servers, read into attachable parts. */
 export async function resourceEntries(servers: McpServer[]): Promise<PickerEntry<FileUIPart[]>[]> {
-  const { resources, templates } = await listResources(servers);
+  const { resources, templates } = await listResources(servers, reportServerError);
   return [
     ...resources.map(({ server, resource }) => ({
       key: `${server.name} ${resource.uri}`,
@@ -90,7 +104,8 @@ export async function resourceEntries(servers: McpServer[]): Promise<PickerEntry
       title: resource.title ?? resource.name,
       description: resource.description ?? resource.uri,
       arguments: [],
-      open: () => readResource(server, resource.uri),
+      open: (_values: Record<string, string>, signal: AbortSignal) =>
+        readResource(server, resource.uri, signal),
     })),
     ...templates.map(({ server, template }) => ({
       key: `${server.name} ${template.uriTemplate}`,
@@ -99,15 +114,15 @@ export async function resourceEntries(servers: McpServer[]): Promise<PickerEntry
       description: template.description ?? template.uriTemplate,
       arguments: templateVariables(template.uriTemplate).map((name) => ({ name, required: false })),
       complete: completer(server, { type: "ref/resource", uri: template.uriTemplate }),
-      open: (values: Record<string, string>) =>
-        readResource(server, expandTemplate(template.uriTemplate, values)),
+      open: (values: Record<string, string>, signal: AbortSignal) =>
+        readResource(server, expandTemplate(template.uriTemplate, values), signal),
     })),
   ];
 }
 
 /** The prompts of the servers, expanded into chat messages. */
 export async function promptEntries(servers: McpServer[]): Promise<PickerEntry<PromptMessages>[]> {
-  return (await listPrompts(servers)).map(({ server, prompt }) => ({
+  return (await listPrompts(servers, reportServerError)).map(({ server, prompt }) => ({
     key: `${server.name} ${prompt.name}`,
     source: server.name,
     title: prompt.title ?? prompt.name,
@@ -118,7 +133,8 @@ export async function promptEntries(servers: McpServer[]): Promise<PickerEntry<P
       required: argument.required ?? false,
     })),
     complete: completer(server, { type: "ref/prompt", name: prompt.name }),
-    open: (values: Record<string, string>) => getPrompt(server, prompt.name, values),
+    open: (values: Record<string, string>, signal: AbortSignal) =>
+      getPrompt(server, prompt.name, values, signal),
   }));
 }
 
@@ -156,6 +172,8 @@ function ArgumentInput<T>({
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const value = values[argument.name] ?? "";
   const timer = useRef<number>(undefined);
+  // the number of the latest request for suggestions
+  const latest = useRef(0);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
@@ -166,7 +184,13 @@ function ArgumentInput<T>({
       const context = Object.fromEntries(
         Object.entries(values).filter(([name]) => name !== argument.name),
       );
-      setSuggestions((await entry.complete?.(argument.name, text, context)) ?? []);
+      const request = (latest.current += 1);
+      const next = (await entry.complete?.(argument.name, text, context)) ?? [];
+
+      // a slower answer to an earlier request must not replace a later one
+      if (request === latest.current) {
+        setSuggestions(next);
+      }
     }, 250);
   };
 
@@ -204,9 +228,10 @@ function ArgumentDialog<T>({
   onClose,
 }: {
   entry: PickerEntry<T>;
-  onOpen: (values: Record<string, string>) => Promise<void>;
+  onOpen: (values: Record<string, string>, signal: AbortSignal) => Promise<void>;
   onClose: () => void;
 }) {
+  const unmounted = useUnmountSignal();
   const [values, setValues] = useState<Record<string, string>>({});
   const [error, setError] = useState<string>();
   const [opening, setOpening] = useState(false);
@@ -219,7 +244,10 @@ function ArgumentDialog<T>({
 
     try {
       // empty optional arguments are left out, which drops them from templates
-      await onOpen(Object.fromEntries(Object.entries(values).filter(([, value]) => value !== "")));
+      await onOpen(
+        Object.fromEntries(Object.entries(values).filter(([, value]) => value !== "")),
+        unmounted(),
+      );
       onClose();
     } catch (failure) {
       setError(errorMessage(failure));
@@ -308,11 +336,28 @@ export function McpPicker<T>({
     }
   }, [open, label]);
 
+  const unmounted = useUnmountSignal();
+
+  // the result of an entry that the user abandoned meanwhile is dropped
+  const openEntry = async (
+    entry: PickerEntry<T>,
+    values: Record<string, string>,
+    signal: AbortSignal,
+  ) => {
+    const value = await entry.open(values, signal);
+    signal.throwIfAborted();
+    onPick(value);
+  };
+
   const pick = async (entry: PickerEntry<T>) => {
+    const signal = unmounted();
+
     try {
-      onPick(await entry.open({}));
+      await openEntry(entry, {}, signal);
     } catch (error) {
-      toastError(entry.title, error);
+      if (!signal.aborted) {
+        toastError(entry.title, error);
+      }
     }
   };
 
@@ -370,7 +415,7 @@ export function McpPicker<T>({
       {selected && (
         <ArgumentDialog
           entry={selected}
-          onOpen={async (values) => onPick(await selected.open(values))}
+          onOpen={(values, signal) => openEntry(selected, values, signal)}
           onClose={() => setSelected(undefined)}
         />
       )}

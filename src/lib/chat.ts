@@ -28,6 +28,7 @@ import { z } from "zod";
 
 import { t } from "@/i18n";
 import { blobHash, loadBlob } from "@/lib/blobs";
+import { fileText } from "@/lib/convert";
 import { metadataSchema } from "@/lib/schemas";
 import type { Connection } from "@/lib/connection";
 import { encodeError } from "@/lib/errors";
@@ -287,10 +288,7 @@ function blobDownloader(): Experimental_DownloadFunction {
 
 async function textFilePart(part: FileUIPart): Promise<TextUIPart> {
   const text = await (await loadBlob(part.url)).text();
-  return {
-    type: "text",
-    text: `<file name=${JSON.stringify(part.filename ?? "file")}>\n${text}\n</file>`,
-  };
+  return { type: "text", text: fileText(part.filename ?? "file", text) };
 }
 
 /** The time a user message was sent, which starts it, see modelMessage. */

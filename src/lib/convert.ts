@@ -109,6 +109,11 @@ async function downscale(file: File): Promise<File> {
   });
 }
 
+/** The text of a file as the model reads it, tagged with the file's name. */
+export function fileText(name: string, text: string): string {
+  return `<file name=${JSON.stringify(name)}>\n${text}\n</file>`;
+}
+
 function textFile(name: string, content: BlobPart): File {
   return new File([content], name, { type: "text/plain" });
 }
