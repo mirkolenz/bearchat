@@ -111,9 +111,26 @@ function isMixedContent(url: string): boolean {
   return location.protocol === "https:" && protocol === "http:" && !loopback;
 }
 
+// Local Network Access, which TypeScript's DOM types do not cover yet
+declare global {
+  interface RequestInit {
+    targetAddressSpace?: "local" | "loopback";
+  }
+}
+
+// Chromium lets HTTPS pages reach HTTP servers on the local network once the user allows it,
+// if requests declare so ahead of resolving the host, while other browsers block them.
+const localNetworkAccess = "targetAddressSpace" in Request.prototype;
+
+// the browser aborts requests whose host does not resolve to a local address
+const localFetch: typeof fetch = (input, init) =>
+  fetch(input, { ...init, targetAddressSpace: "local" });
+
 async function connect(url: string): Promise<MCPClient> {
+  const mixedContent = isMixedContent(url);
+
   // the browser would only report a failed fetch
-  if (isMixedContent(url)) {
+  if (mixedContent && !localNetworkAccess) {
     throw new Error(t(($) => $.errors.mixedContent));
   }
 
@@ -124,6 +141,7 @@ async function connect(url: string): Promise<MCPClient> {
         type: "http",
         url,
         headers: header && { [header.name]: header.value },
+        fetch: mixedContent ? localFetch : undefined,
         // a restarted server of an older protocol revision forgets its sessions, so the next use connects again
         onSessionExpired: () => forget(url),
       },
