@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.4](https://github.com/mirkolenz/bearchat/compare/v1.2.3...v1.2.4) (2026-12-14)
+
+### Bug Fixes
+
+* **mcp:** edit servers in place and check their connection ([a642916](https://github.com/mirkolenz/bearchat/commit/a642916de78d0393d8d4109e0f8fac97ad1ee316))
+* **mcp:** explain why https pages block http servers ([168a120](https://github.com/mirkolenz/bearchat/commit/168a12004aa182e1d68373b92f11779d6657e6bd))
+* **mcp:** reach http servers on local network from https pages in chromium ([770399a](https://github.com/mirkolenz/bearchat/commit/770399a437b8619c9003e5d542034218caa48061))
+
 ## [1.2.3](https://github.com/mirkolenz/bearchat/compare/v1.2.2...v1.2.3) (2026-12-14)
 
 ### Bug Fixes
