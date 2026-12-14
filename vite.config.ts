@@ -17,7 +17,6 @@ const contentSecurityPolicy = {
   "default-src": ["'none'"],
   // WebAssembly runs the Python tool, which loads in a worker
   "script-src": ["'self'", "'wasm-unsafe-eval'"],
-  "worker-src": ["'self'"],
   "style-src": ["'self'", "'unsafe-inline'"],
   "img-src": ["'self'", "data:", "blob:"],
   "manifest-src": ["'self'"],
@@ -26,7 +25,6 @@ const contentSecurityPolicy = {
   "connect-src": ["data:", "http:", "https:"],
   "base-uri": ["'none'"],
   "form-action": ["'none'"],
-  "object-src": ["'none'"],
 } as const satisfies Record<string, readonly string[]>;
 
 // The dev server relies on inline scripts.
