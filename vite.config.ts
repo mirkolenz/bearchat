@@ -23,7 +23,7 @@ const contentSecurityPolicy = {
   "manifest-src": ["'self'"],
   "font-src": ["'self'", "data:"],
   // data: lets text attachments be read back from their data URLs
-  "connect-src": ["'self'", "data:", "https:", "http://localhost:*", "http://127.0.0.1:*"],
+  "connect-src": ["data:", "http:", "https:"],
   "base-uri": ["'none'"],
   "form-action": ["'none'"],
   "object-src": ["'none'"],
