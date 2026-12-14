@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.3](https://github.com/mirkolenz/bearchat/compare/v1.2.2...v1.2.3) (2026-12-14)
+
+### Bug Fixes
+
+* **mcp:** allow http servers on any host ([3f37de9](https://github.com/mirkolenz/bearchat/commit/3f37de93c113ed9f222d33b59357627d04cf063b))
+
 ## [1.2.2](https://github.com/mirkolenz/bearchat/compare/v1.2.1...v1.2.2) (2026-12-11)
 
 ### Bug Fixes
