@@ -225,6 +225,9 @@ export const en = {
     changedTools: "Changed tools: {{tools}}",
     trust: "Trust",
     toolChanged: "The MCP server changed this tool since you trusted it.",
+    checkServer: "Test connection to {{name}}",
+    connected_one: "Connected, {{count}} tool",
+    connected_other: "Connected, {{count}} tools",
   },
   skills: {
     title: "Skills",
@@ -278,6 +281,7 @@ export const en = {
     serverURLInvalid: "Enter an http or https URL",
     enableServer: "Enable {{name}}",
     removeServer: "Remove {{name}}",
+    editServer: "Edit {{name}}",
     instructions: "Custom instructions",
     requestBody: "Request options",
     requestBodyHint: "JSON merged into every request, e.g. {{example}}.",

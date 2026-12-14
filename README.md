@@ -104,6 +104,7 @@ Settings are resolved from these layers, later ones take precedence:
 MCP servers must allow cross-origin requests, also with the header that carries a key, and are added by their exact URL, since redirects are rejected.
 Servers of revisions before 2026-07-28 that use sessions must also expose the `Mcp-Session-Id` header.
 If BearChat is served over HTTPS, browsers block servers over plain HTTP, except on localhost.
+The settings check the connection to a server once it is added, its URL or header changes, and again on request.
 Servers that run locally over stdio need a bridge that serves them over HTTP.
 Their names have up to 16 letters, digits or hyphens, and prefix the server's tools, such as `docs__search`.
 Each server can be switched off with `"enabled": false`.

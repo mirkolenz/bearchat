@@ -228,6 +228,9 @@ export const de: Translations = {
     changedTools: "Geänderte Tools: {{tools}}",
     trust: "Vertrauen",
     toolChanged: "Der MCP-Server hat dieses Tool geändert, seit Sie ihm vertraut haben.",
+    checkServer: "Verbindung zu {{name}} testen",
+    connected_one: "Verbunden, {{count}} Tool",
+    connected_other: "Verbunden, {{count}} Tools",
   },
   skills: {
     title: "Skills",
@@ -282,6 +285,7 @@ export const de: Translations = {
     serverURLInvalid: "Geben Sie eine http- oder https-URL ein",
     enableServer: "{{name}} aktivieren",
     removeServer: "{{name}} entfernen",
+    editServer: "{{name}} bearbeiten",
     instructions: "Eigene Anweisungen",
     requestBody: "Anfrageoptionen",
     requestBodyHint: "JSON, das in jede Anfrage übernommen wird, z. B. {{example}}.",

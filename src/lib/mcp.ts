@@ -1,6 +1,7 @@
 import {
   createMCPClient,
   ElicitationRequestSchema,
+  type ListToolsResult,
   type MCPClient,
   MCPClientError,
 } from "@ai-sdk/mcp";
@@ -11,8 +12,10 @@ import { t } from "@/i18n";
 import { requestInput } from "@/lib/elicitation";
 import { serverRecords } from "@/lib/server-storage";
 import type { Settings } from "@/lib/settings";
+import { createStore } from "@/lib/store";
 import { changedTools, forgetPins, type ToolPins, toolPins } from "@/lib/tool-pins";
 import { mcpContentTool } from "@/lib/tools/content";
+import { errorMessage } from "@/lib/utils";
 
 /** Whether the browser can send the header, which it checks before any request. */
 function isSendable({ name, value }: { name: string; value: string }): boolean {
@@ -182,18 +185,17 @@ export async function allPages<T extends { nextCursor?: string }>(
   return pages;
 }
 
+/** All tool definitions of the server, none if it only offers prompts or resources, which reject listing tools. */
+async function toolDefinitions(mcp: MCPClient): Promise<ListToolsResult> {
+  const pages: ListToolsResult[] = mcp.initializeResult.capabilities.tools
+    ? await allPages((cursor) => mcp.listTools({ params: { cursor }, options: requestOptions }))
+    : [{ tools: [] }];
+  return { ...pages[0], tools: pages.flatMap((page) => page.tools) };
+}
+
 async function listTools(url: string): Promise<ToolListing> {
   const mcp = await client(url);
-
-  // servers that only offer prompts or resources reject listing tools
-  if (!mcp.initializeResult.capabilities.tools) {
-    return { tools: {}, pins: {}, expires: Temporal.Now.instant() };
-  }
-
-  const pages = await allPages((cursor) =>
-    mcp.listTools({ params: { cursor }, options: requestOptions }),
-  );
-  const definitions = { ...pages[0], tools: pages.flatMap((page) => page.tools) };
+  const definitions = await toolDefinitions(mcp);
   const tools = mcp.toolsFromDefinitions(definitions);
   const readOnly = new Set(
     definitions.tools
@@ -210,7 +212,7 @@ async function listTools(url: string): Promise<ToolListing> {
       }),
     ),
     pins,
-    expires: Temporal.Now.instant().add({ milliseconds: ttlSchema.parse(pages[0].ttlMs) }),
+    expires: Temporal.Now.instant().add({ milliseconds: ttlSchema.parse(definitions.ttlMs) }),
   };
 }
 
@@ -308,8 +310,45 @@ export async function serverTools(settings: Settings, onError: ServerErrorHandle
   };
 }
 
-/** Sends the header with the server's key from now on, or stops sending it. */
+export type ServerCheck =
+  | { status: "checking" }
+  | { status: "connected"; tools: number }
+  | { status: "failed"; error: string };
+
+// the outcome of the last connection check by server URL
+const checks = createStore<ReadonlyMap<string, ServerCheck>>(new Map());
+
+export const useServerChecks = checks.useValue;
+
+async function countTools(url: string): Promise<number> {
+  const mcp = await connect(url);
+
+  try {
+    return (await toolDefinitions(mcp)).tools.length;
+  } finally {
+    void mcp.close();
+  }
+}
+
+/** Connects to the server and lists its tools with a client of its own, which leaves running chats untouched. */
+export async function checkServer(url: string) {
+  const checking: ServerCheck = { status: "checking" };
+  const settle = (check: ServerCheck) => checks.set(new Map(checks.get()).set(url, check));
+  settle(checking);
+  const check = await countTools(url).then<ServerCheck, ServerCheck>(
+    (tools) => ({ status: "connected", tools }),
+    (error: unknown) => ({ status: "failed", error: errorMessage(error) }),
+  );
+
+  // a later check of the same server supersedes this one
+  if (checks.get().get(url) === checking) {
+    settle(check);
+  }
+}
+
+/** Sends the header with the server's key from now on, or stops sending it, and checks the connection with it. */
 export function setServerHeader(url: string, header: ServerHeader | undefined) {
   headers.set(url, header);
   forget(url);
+  void checkServer(url);
 }

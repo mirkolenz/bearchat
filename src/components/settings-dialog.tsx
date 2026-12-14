@@ -1,5 +1,5 @@
-import { KeyRoundIcon, PlusIcon, XIcon } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, type ReactNode, useState } from "react";
+import { KeyRoundIcon, PencilIcon, PlugZapIcon, PlusIcon, XIcon } from "lucide-react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { z } from "zod";
 
 import { DataSection } from "@/components/data-section";
@@ -29,10 +29,18 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@/components/ui/item";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { t } from "@/i18n";
-import { headerSchema, serverHeader, setServerHeader } from "@/lib/mcp";
+import {
+  checkServer,
+  headerSchema,
+  type McpServer,
+  serverHeader,
+  setServerHeader,
+  useServerChecks,
+} from "@/lib/mcp";
 import {
   jsonCodec,
   mcpServerNameSchema,
@@ -163,7 +171,7 @@ function HeaderDialog({ name, url, onClose }: { name: string; url: string; onClo
   );
 }
 
-/** A server with its header and changed tools, plus a toggle and removal if not locked. */
+/** A server with its header, connection check and changed tools, plus the controls given as children. */
 function McpServerRow({
   name,
   url,
@@ -176,12 +184,19 @@ function McpServerRow({
   const [editing, setEditing] = useState(false);
   const changes = useToolChanges().get(url);
   const changed = changes?.names ?? [];
+  const check = useServerChecks().get(url);
 
   return (
     <Item variant="outline" size="xs">
       <ItemContent className="min-w-0">
         <ItemTitle>{name}</ItemTitle>
         <ItemDescription className="truncate font-mono text-xs">{url}</ItemDescription>
+        {check?.status === "connected" && (
+          <ItemDescription>{t(($) => $.mcp.connected, { count: check.tools })}</ItemDescription>
+        )}
+        {check?.status === "failed" && (
+          <ItemDescription className="text-destructive">{check.error}</ItemDescription>
+        )}
         {changed.length > 0 && (
           <ItemDescription>
             {t(($) => $.mcp.changedTools, { tools: changed.join(", ") })}
@@ -197,6 +212,19 @@ function McpServerRow({
         <Button
           variant="ghost"
           size="icon-xs"
+          aria-label={t(($) => $.mcp.checkServer, { name })}
+          disabled={check?.status === "checking"}
+          onClick={() => void checkServer(url)}
+        >
+          {check?.status === "checking" ? (
+            <Spinner aria-label={t(($) => $.common.loading)} />
+          ) : (
+            <PlugZapIcon />
+          )}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-xs"
           aria-label={t(($) => $.mcp.header, { name })}
           onClick={() => setEditing(true)}
         >
@@ -209,60 +237,25 @@ function McpServerRow({
   );
 }
 
-/** One row per server, with a switch and removal unless the servers are locked. */
-function McpServerList({
-  servers,
-  locked,
-  onChange,
+/** Fields for the name and URL of a server, which check its connection once submitted with a new URL. */
+function McpServerForm({
+  id,
+  initial = { name: "", url: "" },
+  taken,
+  submit,
+  onSubmit,
+  onCancel,
 }: {
-  servers: McpServers;
-  locked: boolean;
-  onChange: (servers: McpServers) => void;
+  id?: string;
+  initial?: McpServer;
+  // names of the other servers
+  taken: string[];
+  submit: ReactNode;
+  onSubmit: (server: McpServer) => void;
+  onCancel?: () => void;
 }) {
-  return (
-    <ItemGroup className="gap-2">
-      {Object.entries(servers).map(([key, server]) => (
-        // remounted when the URL changes, so an open header dialog cannot save its draft for another server
-        <McpServerRow key={`${key} ${server.url}`} name={key} url={server.url}>
-          {!locked && (
-            <>
-              <Switch
-                aria-label={t(($) => $.settings.enableServer, { name: key })}
-                checked={server.enabled}
-                onCheckedChange={(enabled) =>
-                  onChange({ ...servers, [key]: { ...server, enabled } })
-                }
-              />
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={t(($) => $.settings.removeServer, { name: key })}
-                onClick={() =>
-                  onChange(
-                    Object.fromEntries(Object.entries(servers).filter(([other]) => other !== key)),
-                  )
-                }
-              >
-                <XIcon />
-              </Button>
-            </>
-          )}
-        </McpServerRow>
-      ))}
-    </ItemGroup>
-  );
-}
-
-/** Fields that add a server under a new name. */
-function AddMcpServer({
-  servers,
-  onChange,
-}: {
-  servers: McpServers;
-  onChange: (servers: McpServers) => void;
-}) {
-  const [name, setName] = useState("");
-  const [url, setURL] = useState("");
+  const [name, setName] = useState(initial.name);
+  const [url, setURL] = useState(initial.url);
   const entry = { name: name.trim(), url: url.trim() };
   const error =
     issue(
@@ -270,35 +263,36 @@ function AddMcpServer({
       entry.name,
       t(($) => $.settings.serverNameInvalid),
     ) ??
-    (Object.hasOwn(servers, entry.name) ? t(($) => $.settings.serverNameUsed) : undefined) ??
+    (taken.includes(entry.name) ? t(($) => $.settings.serverNameUsed) : undefined) ??
     issue(
       mcpServerURLSchema,
       entry.url,
       t(($) => $.settings.serverURLInvalid),
     );
-  const addable = error === undefined && entry.name !== "" && entry.url !== "";
+  const valid = error === undefined && entry.name !== "" && entry.url !== "";
 
-  const add = () => {
-    if (addable) {
-      onChange({ ...servers, [entry.name]: { url: entry.url, enabled: true } });
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+
+    if (valid) {
+      onSubmit(entry);
+
+      // a renamed server keeps its connection
+      if (entry.url !== initial.url) {
+        void checkServer(entry.url);
+      }
+
       setName("");
       setURL("");
     }
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      add();
-    }
-  };
-
   return (
-    <>
+    <form noValidate onSubmit={save} className="flex flex-col gap-2">
       {/* stacked on phones, where a row leaves the URL too little room */}
       <div className="flex flex-col gap-2 sm:flex-row">
         <Input
-          id="mcp-servers"
+          id={id}
           aria-label={t(($) => $.settings.serverName)}
           className="sm:max-w-28"
           placeholder="docs"
@@ -307,7 +301,6 @@ function AddMcpServer({
           spellCheck={false}
           value={name}
           onChange={(event) => setName(event.target.value)}
-          onKeyDown={handleKeyDown}
         />
         <Input
           type="url"
@@ -319,15 +312,97 @@ function AddMcpServer({
           spellCheck={false}
           value={url}
           onChange={(event) => setURL(event.target.value)}
-          onKeyDown={handleKeyDown}
         />
-        <Button variant="outline" disabled={!addable} onClick={add}>
-          <PlusIcon data-icon="inline-start" />
-          {t(($) => $.common.add)}
+        {onCancel && (
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            {t(($) => $.common.cancel)}
+          </Button>
+        )}
+        <Button type="submit" variant="outline" disabled={!valid}>
+          {submit}
         </Button>
       </div>
       <FieldError>{error}</FieldError>
-    </>
+    </form>
+  );
+}
+
+/** One row per server, with a switch, editing and removal unless the servers are locked. */
+function McpServerList({
+  servers,
+  locked,
+  onChange,
+}: {
+  servers: McpServers;
+  locked: boolean;
+  onChange: (servers: McpServers) => void;
+}) {
+  const [editing, setEditing] = useState<string>();
+
+  // keeps the server's position and switch
+  const replace = (key: string, { name, url }: McpServer) => {
+    onChange(
+      Object.fromEntries(
+        Object.entries(servers).map(([other, server]) =>
+          other === key ? [name, { ...server, url }] : [other, server],
+        ),
+      ),
+    );
+    setEditing(undefined);
+  };
+
+  return (
+    <ItemGroup className="gap-2">
+      {Object.entries(servers).map(([key, server]) =>
+        key === editing ? (
+          <McpServerForm
+            key={key}
+            initial={{ name: key, url: server.url }}
+            taken={Object.keys(servers).filter((other) => other !== key)}
+            submit={t(($) => $.common.save)}
+            onSubmit={(entry) => replace(key, entry)}
+            onCancel={() => setEditing(undefined)}
+          />
+        ) : (
+          // remounted when the URL changes, so an open header dialog cannot save its draft for another server
+          <McpServerRow key={`${key} ${server.url}`} name={key} url={server.url}>
+            {!locked && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t(($) => $.settings.editServer, { name: key })}
+                  onClick={() => setEditing(key)}
+                >
+                  <PencilIcon />
+                </Button>
+                <Switch
+                  aria-label={t(($) => $.settings.enableServer, { name: key })}
+                  checked={server.enabled}
+                  onCheckedChange={(enabled) =>
+                    onChange({ ...servers, [key]: { ...server, enabled } })
+                  }
+                />
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t(($) => $.settings.removeServer, { name: key })}
+                  onClick={() =>
+                    onChange(
+                      Object.fromEntries(
+                        Object.entries(servers).filter(([other]) => other !== key),
+                      ),
+                    )
+                  }
+                >
+                  <XIcon />
+                </Button>
+              </>
+            )}
+          </McpServerRow>
+        ),
+      )}
+    </ItemGroup>
   );
 }
 
@@ -370,9 +445,20 @@ function SettingsFields() {
             />
           )}
           {!lockedSettings.has("mcpServers") && (
-            <AddMcpServer
-              servers={settings.mcpServers}
-              onChange={(mcpServers) => updateUserSettings({ mcpServers })}
+            <McpServerForm
+              id="mcp-servers"
+              taken={Object.keys(settings.mcpServers)}
+              submit={
+                <>
+                  <PlusIcon data-icon="inline-start" />
+                  {t(($) => $.common.add)}
+                </>
+              }
+              onSubmit={({ name, url }) =>
+                updateUserSettings({
+                  mcpServers: { ...settings.mcpServers, [name]: { url, enabled: true } },
+                })
+              }
             />
           )}
         </Field>
