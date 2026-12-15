@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.5](https://github.com/mirkolenz/bearchat/compare/v1.2.4...v1.2.5) (2026-12-15)
+
+### Bug Fixes
+
+* **agents:** show calls while their input streams ([7b044a2](https://github.com/mirkolenz/bearchat/commit/7b044a2d82f664a458c07ab9d9a5c4b1e6929bde))
+
 ## [1.2.4](https://github.com/mirkolenz/bearchat/compare/v1.2.3...v1.2.4) (2026-12-14)
 
 ### Bug Fixes
