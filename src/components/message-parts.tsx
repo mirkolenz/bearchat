@@ -10,7 +10,7 @@ import {
   MessageCircleQuestionIcon,
   WrenchIcon,
 } from "lucide-react";
-import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
+import { type ComponentProps, type ReactElement, type ReactNode, useEffect, useState } from "react";
 
 import { Markdown } from "@/components/markdown";
 import { QuestionsForm } from "@/components/questions";
@@ -29,7 +29,7 @@ import {
 import { secondsDuration, t } from "@/i18n";
 import { useBlobURL } from "@/lib/blobs";
 import { type ChatMessage, steeredMessage } from "@/lib/messages";
-import { agentFinished, agentInputSchema, agentReply, agentToolName } from "@/lib/tools/agents";
+import { agentDescription, agentFinished, agentReply, agentToolName } from "@/lib/tools/agents";
 import {
   type Answers,
   answersSchema,
@@ -158,19 +158,20 @@ function ToolPartView({ part, streaming, responses }: ToolPartViewProps) {
   );
 }
 
-/** The view of a tool with an own presentation, undefined for other tools and malformed inputs. */
+/**
+ * The view of a tool with an own presentation, undefined for other tools and inputs it cannot show yet,
+ * which the generic view shows instead. Unlike ReactNode, the type rules out false, which would show nothing.
+ */
 function specialToolView(
   part: ToolPart,
   streaming: boolean,
   responses: Responses | undefined,
-): ReactNode {
+): ReactElement | undefined {
   switch (getToolName(part)) {
     case agentToolName: {
-      const description = toolCall(part, agentToolName, agentInputSchema)?.input.description;
-      return (
-        description !== undefined && (
-          <AgentCall part={part} title={description} streaming={streaming} />
-        )
+      const description = agentDescription(part);
+      return description === undefined ? undefined : (
+        <AgentCall part={part} title={description} streaming={streaming} />
       );
     }
     case todoToolName: {
@@ -311,17 +312,18 @@ function AgentCall({ part, title, streaming }: AgentCallProps) {
   const reply = agentReply(part);
   const running =
     streaming &&
-    (part.state === "input-available" ||
+    (part.state === "input-streaming" ||
+      part.state === "input-available" ||
       (part.state === "output-available" && part.preliminary === true));
   const stopped = !running && reply !== undefined && !agentFinished(reply);
+  // the preliminary outputs of a running agent are its growing reply, not its result
+  const state = running && part.state === "output-available" ? "input-available" : part.state;
 
   return (
     <TraceSection
       icon={<BotIcon />}
       title={title}
-      description={t(($) =>
-        stopped ? $.tool.stopped : $.tool.states[running ? "input-available" : part.state],
-      )}
+      description={t(($) => (stopped ? $.tool.stopped : $.tool.states[state]))}
       status={part.state === "output-error" ? "error" : running ? "running" : undefined}
       contentClassName="flex flex-col gap-3 border-l pl-3"
     >

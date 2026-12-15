@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import type { ChatMessage } from "@/lib/messages";
 import type { ReasoningLevel } from "@/lib/schemas";
-import type { ToolPart } from "@/lib/tools/calls";
+import { toolCall, type ToolPart } from "@/lib/tools/calls";
 
 export const agentToolName = "agent";
 
@@ -23,6 +23,19 @@ export type RunAgent = (
   request: AgentRequest,
   abortSignal?: AbortSignal,
 ) => AsyncIterable<ChatMessage>;
+
+const partialAgentInputSchema = agentInputSchema.partial();
+
+/** The label of an agent call, also while its input streams, undefined for other calls and malformed inputs. */
+export function agentDescription(part: ToolPart): string | undefined {
+  if (part.state !== "input-streaming") {
+    return toolCall(part, agentToolName, agentInputSchema)?.input.description;
+  }
+
+  return getToolName(part) === agentToolName
+    ? partialAgentInputSchema.safeParse(part.input).data?.description
+    : undefined;
+}
 
 // the reply of an agent, which its tool call streams as its output
 const replyShape = z.looseObject({
