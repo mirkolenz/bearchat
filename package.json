@@ -23,7 +23,7 @@
     "@streamdown/cjk": "^1",
     "@streamdown/code": "^2",
     "@streamdown/math": "^1",
-    "@streamdown/mermaid": "^1",
+    "@streamdown/mermaid": "^2.0.0",
     "@zip.js/zip.js": "^2",
     "ai": "^7",
     "class-variance-authority": "^0.7",
