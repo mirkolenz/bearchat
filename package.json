@@ -50,7 +50,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6",
-    "oxc-transform-react": "^0.156",
+    "oxc-transform-react": "^0.164",
     "vite": "^8"
   },
   "overrides": {
