@@ -183,6 +183,11 @@
   overflow-y: hidden;
 }
 
+/* Vertical swipes over a diagram scroll the chat, as streamdown sets an inline style that captures them. */
+[data-streamdown="mermaid-block"] [role="application"] {
+  touch-action: pan-y pinch-zoom !important;
+}
+
 /*
  * Touch sizing, so that every control is at least 44px, the minimum of Apple's and Google's guidelines.
  * Unlayered rules take precedence over the utilities, so the generated components stay untouched.
