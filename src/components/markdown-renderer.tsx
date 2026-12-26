@@ -19,7 +19,9 @@ const mermaid: DiagramPlugin = {
   type: "diagram",
   language: "mermaid",
   getMermaid: (config) => ({
-    initialize: (options) => void loadMermaid().then((plugin) => plugin.getMermaid(options)),
+    initialize: (options) => {
+      config = options;
+    },
     render: async (id, source) => (await loadMermaid()).getMermaid(config).render(id, source),
   }),
 };

@@ -23,7 +23,7 @@
     "@streamdown/cjk": "^1",
     "@streamdown/code": "^2",
     "@streamdown/math": "^1",
-    "@streamdown/mermaid": "^1",
+    "@streamdown/mermaid": "^2",
     "@zip.js/zip.js": "^2",
     "ai": "^7",
     "class-variance-authority": "^0.7",
@@ -54,8 +54,10 @@
     "vite": "^8"
   },
   "overrides": {
-    "katex": "$katex",
-    "marked": "^18"
+    "mermaid": {
+      "katex": "$katex",
+      "marked": "^18"
+    }
   },
   "engines": {
     "node": ">=26"
