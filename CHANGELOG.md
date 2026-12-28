@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.6](https://github.com/mirkolenz/bearchat/compare/v1.2.5...v1.2.6) (2026-12-28)
+
+### Bug Fixes
+
+* **markdown:** scroll chat when swiping over diagrams ([45fbd95](https://github.com/mirkolenz/bearchat/commit/45fbd95dd56ec4a49a69f57356c2d0027bd15ce9))
+
 ## [1.2.5](https://github.com/mirkolenz/bearchat/compare/v1.2.4...v1.2.5) (2026-12-15)
 
 ### Bug Fixes
