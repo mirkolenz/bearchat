@@ -29,9 +29,9 @@ dependencies:
         commit: 'sha1-368f82528645a54fb793d4d04e342629a3f51346'
         owner_id: 44036562
         repo_id: 438112499
-    'actions/setup-node@v4':
-        ref: 'v4'
-        commit: 'sha1-49933ea5288caeca8642d1e84afbd3f7d6820020'
+    'actions/setup-node@v7':
+        ref: 'v7'
+        commit: 'sha1-8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
         owner_id: 44036562
         repo_id: 189476904
     'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a':
@@ -48,15 +48,15 @@ dependencies:
             - 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
     'cihelper/action-semanticrelease-npm@v1':
         ref: 'v1'
-        commit: 'sha1-5119ab27646fc13f949b459232db96292100e129'
+        commit: 'sha1-0f54bb74cb26dd5b087e000de70b2438a829d40a'
         owner_id: 120823150
         repo_id: 579499719
         uses:
-            - 'actions/setup-node@v4'
-            - 'cycjimmy/semantic-release-action@v4'
-    'cycjimmy/semantic-release-action@v4':
-        ref: 'v4'
-        commit: 'sha1-16ca923e6ccbb50770c415a0ccd43709a8c5f7a4'
+            - 'actions/setup-node@v7'
+            - 'cycjimmy/semantic-release-action@v8'
+    'cycjimmy/semantic-release-action@v8':
+        ref: 'v8'
+        commit: 'sha1-ad51787758d9654d5a75150a89a6fa9b3ccef95e'
         owner_id: 19383787
         repo_id: 215775505
     'determinatesystems/nix-installer-action@v23':
