@@ -65,6 +65,11 @@ async function show(route: Route, signal: AbortSignal) {
   }
 }
 
+/** The link to a saved chat. */
+export function threadURL(id: string): string {
+  return routeURL({ id, temporary: false });
+}
+
 // the navigation info marks routes of new chats
 function navigate(route: Route, history: NavigationHistoryBehavior = "push", isNew = false) {
   navigation.navigate(routeURL(route), { history, info: isNew });

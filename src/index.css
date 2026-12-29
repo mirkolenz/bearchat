@@ -197,6 +197,7 @@
   [role="menuitem"],
   [role="menuitemradio"],
   [role="option"],
+  [data-sidebar="menu-button"],
   [data-slot="input"],
   [data-slot="input-group"],
   [data-slot="native-select"] {

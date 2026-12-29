@@ -41,7 +41,7 @@ import { toMarkdown } from "@/lib/messages";
 import { config } from "@/lib/config";
 import { signOut } from "@/lib/connection";
 import { deleteThreads, downloadBackup, loadThread, updateThread, useThreads } from "@/lib/threads";
-import { openTemporaryThread, openThread, useTarget } from "@/lib/route";
+import { openTemporaryThread, openThread, threadURL, useTarget } from "@/lib/route";
 import { downloadFile } from "@/lib/utils";
 
 // shortcuts use ⌘ on Apple devices and Ctrl elsewhere
@@ -156,25 +156,27 @@ export function AppSidebar({ canSignOut }: { canSignOut: boolean }) {
                 }}
                 onDelete={(selected) => void deleteThreads(selected.map((thread) => thread.id))}
               />
-              <SidebarMenu>
-                {matches.map((thread) =>
-                  selection.selecting ? (
-                    <SelectionItem
-                      key={thread.id}
-                      selection={selection}
-                      id={thread.id}
-                      label={thread.title}
-                    />
-                  ) : (
-                    <ThreadItem
-                      key={thread.id}
-                      id={thread.id}
-                      title={thread.title}
-                      active={thread.id === target?.id}
-                    />
-                  ),
-                )}
-              </SidebarMenu>
+              <nav aria-label={t(($) => $.common.chats)}>
+                <SidebarMenu>
+                  {matches.map((thread) =>
+                    selection.selecting ? (
+                      <SelectionItem
+                        key={thread.id}
+                        selection={selection}
+                        id={thread.id}
+                        label={thread.title}
+                      />
+                    ) : (
+                      <ThreadItem
+                        key={thread.id}
+                        id={thread.id}
+                        title={thread.title}
+                        active={thread.id === target?.id}
+                      />
+                    ),
+                  )}
+                </SidebarMenu>
+              </nav>
             </SidebarGroup>
           </SidebarContent>
         </TabsContent>
@@ -206,9 +208,15 @@ const ThreadItem = memo(function ThreadItem({ id, title, active }: ThreadItemPro
 
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton isActive={active} onClick={() => openThread(id)}>
-        <span className="truncate">{title}</span>
-      </SidebarMenuButton>
+      {/* a link, so that it also opens in new tabs, whose clicks the router intercepts */}
+      <SidebarMenuButton
+        isActive={active}
+        render={
+          <a href={threadURL(id)} aria-current={active ? "page" : undefined}>
+            <span className="truncate">{title}</span>
+          </a>
+        }
+      />
       <SidebarItemMenu label={t(($) => $.sidebar.chatActions)}>
         <DropdownMenuItem onClick={() => setRenaming(true)}>
           <PencilIcon />
