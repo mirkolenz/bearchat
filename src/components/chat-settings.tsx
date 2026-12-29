@@ -58,7 +58,10 @@ export function ModelPicker({
       onValueChange={(next) => next && onChange(next)}
     >
       {/* shrinks to the room left in the toolbar, where long ids are truncated */}
-      <ComboboxTrigger render={<InputGroupButton className="min-w-0 shrink" />}>
+      <ComboboxTrigger
+        aria-label={`${t(($) => $.options.model)}: ${value}`}
+        render={<InputGroupButton className="min-w-0 shrink" />}
+      >
         <span className="truncate">
           <ComboboxValue />
         </span>
@@ -145,11 +148,7 @@ export function OptionPicker<T extends string>({
   return (
     <DropdownMenu>
       <Hint label={`${option.label}: ${option.valueLabel(value)}`}>
-        <DropdownMenuTrigger
-          render={
-            <InputGroupButton size="icon-xs" aria-label={option.label} className={className} />
-          }
-        >
+        <DropdownMenuTrigger render={<InputGroupButton size="icon-xs" className={className} />}>
           <Icon />
         </DropdownMenuTrigger>
       </Hint>

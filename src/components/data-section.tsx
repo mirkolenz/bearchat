@@ -7,7 +7,7 @@ import {
   FieldContent,
   FieldDescription,
   FieldError,
-  FieldLabel,
+  FieldTitle,
 } from "@/components/ui/field";
 import { useConfirm } from "@/hooks/use-confirm";
 import { t } from "@/i18n";
@@ -58,7 +58,7 @@ export function DataSection() {
     <>
       <Field orientation="responsive">
         <FieldContent>
-          <FieldLabel>{t(($) => $.common.chats)}</FieldLabel>
+          <FieldTitle>{t(($) => $.common.chats)}</FieldTitle>
           <FieldDescription>{t(($) => $.data.chatsHint)}</FieldDescription>
         </FieldContent>
         <div className="flex gap-2">
@@ -101,7 +101,7 @@ export function DataSection() {
       </Field>
       <Field orientation="responsive">
         <FieldContent>
-          <FieldLabel>{t(($) => $.data.reset)}</FieldLabel>
+          <FieldTitle>{t(($) => $.data.reset)}</FieldTitle>
           <FieldDescription>{t(($) => $.data.resetHint)}</FieldDescription>
         </FieldContent>
         <Button

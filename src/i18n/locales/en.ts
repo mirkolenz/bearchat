@@ -207,6 +207,7 @@ export const en = {
       ask: "Ask first",
       deny: "Read-only",
     },
+    model: "Model",
     searchModels: "Search models",
     noModels: "No models found.",
   },

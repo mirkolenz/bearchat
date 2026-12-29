@@ -209,6 +209,7 @@ export const de: Translations = {
       ask: "Vorher fragen",
       deny: "Nur lesen",
     },
+    model: "Modell",
     searchModels: "Modelle durchsuchen",
     noModels: "Keine Modelle gefunden.",
   },

@@ -111,22 +111,17 @@ export function SelectableGroupLabel<T>({
           {action.icon}
         </Button>
       </Hint>
-      {deletion.confirming ? (
-        <Button variant="destructive" size="sm" onClick={deletion.click}>
-          {t(($) => $.common.confirm)}
+      {/* the same button for both clicks, so that it keeps the keyboard focus */}
+      <Hint label={t(($) => $.common[deletion.confirming ? "confirmDeletion" : "delete"])}>
+        <Button
+          variant={deletion.confirming ? "destructive" : "ghost"}
+          size={deletion.confirming ? "sm" : "icon-sm"}
+          disabled={selected.length === 0}
+          onClick={deletion.click}
+        >
+          {deletion.confirming ? t(($) => $.common.confirm) : <Trash2Icon />}
         </Button>
-      ) : (
-        <Hint label={t(($) => $.common.delete)}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            disabled={selected.length === 0}
-            onClick={deletion.click}
-          >
-            <Trash2Icon />
-          </Button>
-        </Hint>
-      )}
+      </Hint>
       <Hint label={t(($) => $.common.done)}>
         <Button variant="ghost" size="icon-sm" onClick={selection.stop}>
           <XIcon />
