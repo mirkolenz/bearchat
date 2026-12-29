@@ -308,6 +308,10 @@ export const de: Translations = {
     signOut: "Die Abmeldung ist fehlgeschlagen, Status {{status}}",
     readAloudUnavailable: "Auf dem Gerät ist keine Stimme für {{language}} verfügbar",
     dictationUnavailable: "Diktieren auf dem Gerät ist für {{language}} nicht verfügbar",
+    dictationInstall:
+      "Das Sprachpaket zum Diktieren für {{language}} konnte nicht installiert werden",
+    dictationFailed: "Das Diktieren ist mit dem Fehler {{error}} fehlgeschlagen",
+    microphoneBlocked: "Der Browser blockiert den Zugriff auf das Mikrofon",
     converterLoad: "Der Dokumentkonverter konnte nicht geladen werden",
     notImage: "{{name}} ist kein Bild",
     imagesUnsupported: "Bilder können in diesem Browser nicht verarbeitet werden",

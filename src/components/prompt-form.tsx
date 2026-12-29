@@ -46,6 +46,7 @@ import {
   InputGroupText,
   InputGroupTextarea,
 } from "@/components/ui/input-group";
+import { Spinner } from "@/components/ui/spinner";
 import { compactNumber, t } from "@/i18n";
 import { storeFile } from "@/lib/blobs";
 import type { Model } from "@/lib/connection";
@@ -107,7 +108,8 @@ export function PromptForm({
   const [picker, setPicker] = useState<"resources" | "prompts">();
   const showMode = hasServers && !lockedSettings.has("mode");
   const showReasoning = !lockedSettings.has("reasoning") && settings.reasoningLevels.length > 1;
-  const dictationLabel = t(($) => $.composer[dictation.listening ? "stopDictation" : "dictate"]);
+  const dictating = dictation.status !== "idle";
+  const dictationLabel = t(($) => $.composer[dictating ? "stopDictation" : "dictate"]);
   const context =
     contextLength !== undefined && contextUsed !== undefined
       ? `${compactNumber.format(contextUsed)} / ${compactNumber.format(contextLength)}`
@@ -340,13 +342,17 @@ export function PromptForm({
             <Hint label={dictationLabel}>
               <InputGroupButton
                 size="icon-xs"
-                variant={dictation.listening ? "secondary" : "ghost"}
-                // on phones only while listening, so it can be stopped
-                className={cn(!dictation.listening && "max-sm:hidden")}
-                aria-pressed={dictation.listening}
+                variant={dictating ? "secondary" : "ghost"}
+                // on phones only while dictating, so it can be stopped
+                className={cn(!dictating && "max-sm:hidden")}
+                aria-pressed={dictating}
                 onClick={() => void dictation.toggle()}
               >
-                <MicIcon />
+                {dictation.status === "preparing" ? (
+                  <Spinner aria-label={t(($) => $.common.loading)} />
+                ) : (
+                  <MicIcon />
+                )}
               </InputGroupButton>
             </Hint>
           )}

@@ -40,22 +40,53 @@ export async function toggleReadAloud(text: string) {
   speechSynthesis.speak(utterance);
 }
 
-const options = { langs: [navigator.language], processLocally: true };
-// only Chromium offers on-device recognition
-const supported = "SpeechRecognition" in window && "available" in SpeechRecognition;
+// the quality level, which TypeScript's DOM types do not cover yet
+declare global {
+  interface SpeechRecognitionOptions {
+    quality?: "command" | "dictation" | "conversation";
+  }
+}
 
-/** Downloads the language pack if needed, checked on demand since the check itself may download it. */
+const options: SpeechRecognitionOptions = {
+  langs: [navigator.language],
+  processLocally: true,
+  quality: "dictation",
+};
+// only Chromium offers on-device recognition, other browsers would ignore the property and may use a server
+const supported = "SpeechRecognition" in window && "processLocally" in SpeechRecognition.prototype;
+
+/** Installs the language pack if needed, which browsers report as missing until the app asked for it once. */
 async function prepareDictation() {
-  if ((await SpeechRecognition.available(options)) === "unavailable") {
+  const availability = await SpeechRecognition.available(options);
+
+  if (availability === "unavailable") {
     throw new Error(t(($) => $.errors.dictationUnavailable, { language: navigator.language }));
   }
 
-  await SpeechRecognition.install(options);
+  if (availability !== "available" && !(await SpeechRecognition.install(options))) {
+    throw new Error(t(($) => $.errors.dictationInstall, { language: navigator.language }));
+  }
+}
+
+/** Runs the recognition until it ends, failing with errors other than silence and being stopped. */
+function recognize(recognition: SpeechRecognition): Promise<void> {
+  return new Promise((resolve, reject) => {
+    recognition.addEventListener("end", () => resolve());
+    recognition.addEventListener("error", ({ error }) => {
+      if (error === "not-allowed") {
+        reject(new Error(t(($) => $.errors.microphoneBlocked)));
+      } else if (error !== "aborted" && error !== "no-speech") {
+        reject(new Error(t(($) => $.errors.dictationFailed, { error })));
+      }
+    });
+    recognition.start();
+  });
 }
 
 /** Dictation that only runs on-device, so audio never leaves the browser. */
 export function useDictation(onText: (text: string) => void) {
-  const [listening, setListening] = useState(false);
+  // preparing until the microphone listens, such as while the language pack is downloaded
+  const [status, setStatus] = useState<"idle" | "preparing" | "listening">("idle");
   // set while preparing too, so that a second toggle cancels instead of starting another one
   const recognition = useRef<SpeechRecognition>(null);
 
@@ -73,7 +104,7 @@ export function useDictation(onText: (text: string) => void) {
   const release = (instance: SpeechRecognition) => {
     if (recognition.current === instance) {
       recognition.current = null;
-      setListening(false);
+      setStatus("idle");
     }
   };
 
@@ -90,24 +121,29 @@ export function useDictation(onText: (text: string) => void) {
     instance.lang = navigator.language;
     instance.continuous = true;
     instance.processLocally = true;
+    instance.addEventListener("start", () => {
+      if (recognition.current === instance) {
+        setStatus("listening");
+      }
+    });
     instance.addEventListener("result", (event) => {
       const results = Array.from(event.results).slice(event.resultIndex);
-      onText(results.map((result) => result[0].transcript).join(" "));
+      onText(results.map((result) => result[0].transcript.trim()).join(" "));
     });
-    instance.addEventListener("end", () => release(instance));
     recognition.current = instance;
-    setListening(true);
+    setStatus("preparing");
 
-    await prepareDictation().catch((error: unknown) => {
-      release(instance);
-      throw error;
-    });
-
-    // unless it was stopped or the chat closed in the meantime
-    if (recognition.current === instance) {
-      instance.start();
-    }
+    await prepareDictation()
+      // unless it was stopped or the chat closed in the meantime
+      .then(() => (recognition.current === instance ? recognize(instance) : undefined))
+      .catch((error: unknown) => {
+        // failures after it was stopped no longer matter
+        if (recognition.current === instance) {
+          throw error;
+        }
+      })
+      .finally(() => release(instance));
   };
 
-  return { supported, listening, toggle };
+  return { supported, status, toggle };
 }
