@@ -172,7 +172,7 @@ For other web servers, [`nix/module.nix`](nix/module.nix) shows the required rou
   The browser keeps the cookie for a week unless `sessionDuration` is changed, while the token itself stays valid until the inference server revokes it.
 - `config.json` is for convenience, not access control, so access to models has to be enforced by the inference server.
   Anyone who can open the app can read it, so it must not contain secrets, such as MCP servers with a key in their URL.
-- Imported chats never carry a tool execution mode, and their approved but unexecuted tool calls are denied, so a shared backup cannot approve tools on its own.
+- Imported chats never carry a tool execution mode, and their tool calls that wait for approval or were approved but not executed are denied, so a shared backup cannot approve tools on its own.
 - MCP tools are prefixed with their server name, such as `docs__search`, so no tool can replace another or inherit its approval.
   Approvals are bound to the URL of the server and the definition of the tool they were requested for, and are denied if either changed meanwhile.
 - MCP tools run without approval only if their server marks them as read-only, and only while their definitions are unchanged.

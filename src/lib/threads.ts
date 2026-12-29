@@ -432,7 +432,8 @@ export async function importThreads(text: string): Promise<number> {
       return {
         thread: { ...thread, settings: importedSettingsSchema.parse(settings) },
         messages: stored.map((message) =>
-          // the next request would otherwise run them
+          // the next request would otherwise run approved calls,
+          // while pending ones no longer tell the server and definition they were requested for
           denyApprovals(message, "Approvals of imported chats do not carry over", () => true),
         ),
       };

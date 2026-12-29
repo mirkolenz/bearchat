@@ -66,14 +66,16 @@ function deny(
   };
 }
 
-/** Denies the approved tool calls that have not run yet and that select picks. */
+/** Denies the tool calls that wait for approval or were approved but have not run yet, and that select picks. */
 export function denyApprovals(
   message: ChatMessage,
   reason: string,
   select: (part: ToolPart) => boolean,
 ): ChatMessage {
   return mapToolCalls(message, (part) =>
-    part.state === "approval-responded" && select(part) ? deny(part, reason) : part,
+    (part.state === "approval-requested" || part.state === "approval-responded") && select(part)
+      ? deny(part, reason)
+      : part,
   );
 }
 
