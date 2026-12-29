@@ -179,4 +179,4 @@ For other web servers, [`nix/module.nix`](nix/module.nix) shows the required rou
 - Headers with the keys of MCP servers live in the tab's sessionStorage only, like the token in token mode, and are dropped once their server is removed, on sign-out and on reset.
   Keys in the URL of a server are kept in localStorage with the settings instead, but never reach exports.
   No browser storage keeps keys from scripts on the page, so the Content Security Policy is their protection.
-- Dictation only runs on-device, so audio never leaves the browser.
+- Dictation and read aloud only run on-device, so neither audio nor text leaves the browser.

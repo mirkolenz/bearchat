@@ -302,6 +302,7 @@ export const en = {
     lockedModel: "The locked model {{model}} is not served",
     signIn: "Sign-in failed with status {{status}}",
     signOut: "Signing out failed with status {{status}}",
+    readAloudUnavailable: "No on-device voice is available for {{language}}",
     dictationUnavailable: "On-device dictation is not available for {{language}}",
     converterLoad: "The document converter failed to load",
     notImage: "{{name}} is not an image",

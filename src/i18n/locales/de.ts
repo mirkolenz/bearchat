@@ -306,6 +306,7 @@ export const de: Translations = {
     lockedModel: "Das festgelegte Modell {{model}} wird nicht angeboten",
     signIn: "Die Anmeldung ist fehlgeschlagen, Status {{status}}",
     signOut: "Die Abmeldung ist fehlgeschlagen, Status {{status}}",
+    readAloudUnavailable: "Auf dem Gerät ist keine Stimme für {{language}} verfügbar",
     dictationUnavailable: "Diktieren auf dem Gerät ist für {{language}} nicht verfügbar",
     converterLoad: "Der Dokumentkonverter konnte nicht geladen werden",
     notImage: "{{name}} ist kein Bild",

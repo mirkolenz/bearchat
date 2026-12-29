@@ -2,17 +2,41 @@ import { useEffect, useRef, useState } from "react";
 
 import { t } from "@/i18n";
 
-const language = new Intl.Locale(navigator.language).language;
+/** The language of a tag, undefined if it is invalid, where Android writes en_US instead of en-US. */
+function languageOf(tag: string): string | undefined {
+  try {
+    return new Intl.Locale(tag.replaceAll("_", "-")).language;
+  } catch {
+    return undefined;
+  }
+}
 
-/** Reads text aloud with an on-device voice when the browser offers one. */
-export function speak(text: string) {
-  speechSynthesis.cancel();
+// Chromium loads its voices on first use, so they are requested ahead of the first click
+if ("speechSynthesis" in window) {
+  speechSynthesis.getVoices();
+}
+
+/**
+ * Reads text aloud, or stops reading.
+ * Only on-device voices are used, since the browser's default may send the text to a server.
+ */
+export async function toggleReadAloud(text: string) {
+  if (speechSynthesis.speaking || speechSynthesis.pending) {
+    speechSynthesis.cancel();
+    return;
+  }
+
+  const language = languageOf(navigator.language);
+  const voice = speechSynthesis
+    .getVoices()
+    .find(({ localService, lang }) => localService && languageOf(lang) === language);
+
+  if (voice === undefined) {
+    throw new Error(t(($) => $.errors.readAloudUnavailable, { language: navigator.language }));
+  }
+
   const utterance = new SpeechSynthesisUtterance(text);
-  utterance.voice =
-    speechSynthesis
-      .getVoices()
-      .find((voice) => voice.localService && new Intl.Locale(voice.lang).language === language) ??
-    null;
+  utterance.voice = voice;
   speechSynthesis.speak(utterance);
 }
 

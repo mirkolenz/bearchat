@@ -38,7 +38,7 @@ import { TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { compactNumber, decimalNumber, secondsDuration, t } from "@/i18n";
 import { maxSteps } from "@/lib/chat";
 import { type ChatMessage, isCheckpoint, messageText, stopReason } from "@/lib/messages";
-import { speak } from "@/lib/speech";
+import { toggleReadAloud } from "@/lib/speech";
 import { cn, secondsBetween } from "@/lib/utils";
 import { BlobImage, MessageParts, type Responses, TraceSection } from "@/components/message-parts";
 
@@ -125,10 +125,7 @@ export const ChatMessageView = memo(function ChatMessageView({
           )}
         >
           <CopyButton text={text} />
-          <Action
-            label={t(($) => $.message.readAloud)}
-            onClick={() => (speechSynthesis.speaking ? speechSynthesis.cancel() : speak(text))}
-          >
+          <Action label={t(($) => $.message.readAloud)} onClick={() => void toggleReadAloud(text)}>
             <Volume2Icon />
           </Action>
           {isUser ? (
