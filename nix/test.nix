@@ -39,8 +39,8 @@ testers.runNixOSTest {
       def login(token: str, site: str = "same-origin", out: str = "%{http_code}") -> str:
           return curl("/chat/auth/login", "--request", "POST", "--header", f"Sec-Fetch-Site: {site}", "--header", f"Authorization: Bearer {token}", out=out)
 
-      def models(site: str) -> str:
-          return curl("/v1/models", "--header", f"Sec-Fetch-Site: {site}", "--header", "Cookie: __Host-bearchat=secret; other=1")
+      def models(site: str, dest: str = "empty") -> str:
+          return curl("/v1/models", "--header", f"Sec-Fetch-Site: {site}", "--header", f"Sec-Fetch-Dest: {dest}", "--header", "Cookie: __Host-bearchat=secret; other=1")
 
       def caching(path: str) -> str:
           return curl(f"/chat/{path}", "--header", "Accept-Encoding: br, gzip", out="%header{content-encoding} %header{cache-control}")
@@ -56,6 +56,7 @@ testers.runNixOSTest {
       t.assertEqual(login("secret", site="cross-site"), "400")
       t.assertEqual(models("same-origin"), "Bearer secret|")
       t.assertEqual(models("cross-site"), "")
+      t.assertEqual(models("same-origin", dest="image"), "")
       t.assertEqual(curl("/other/", "--header", "Cookie: a=1; __Host-bearchat=secret; b=2"), "a=1; b=2")
       t.assertEqual(caching(""), "br no-store")
       t.assertEqual(caching(f"assets/{wasm}"), "br public, max-age=31536000, immutable")

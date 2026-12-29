@@ -47,7 +47,7 @@ in
       description = ''
         Caddy upstream of an OpenAI-compatible API such as llmhop, served under `apiPath`.
         If set, BearChat uses this API and Caddy stores the user's token in an `HttpOnly` cookie
-        once the API accepted it, which is only used for same-origin requests.
+        once the API accepted it, which is only used for same-origin requests of scripts.
         Requests that bring their own `Authorization` header are passed through unchanged.
       '';
     };
@@ -180,6 +180,8 @@ in
           handle ${cfg.apiPath}/* {
             @bearchat_session {
               header Sec-Fetch-Site same-origin
+              # only requests of scripts, not images or frames that a reply could embed
+              header Sec-Fetch-Dest empty
               expression {http.request.cookie.${cookie}} != ""
               not header Authorization *
             }
