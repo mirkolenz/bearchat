@@ -166,6 +166,7 @@ For other web servers, [`nix/module.nix`](nix/module.nix) shows the required rou
 - In cookie mode, every page of the same origin can use the session, so serve BearChat from a host without other apps.
   The NixOS module removes the cookie from requests to other services of the virtual host, so their backends do not receive the token.
   This does not cover services on other ports of the same hostname, since cookies ignore ports, or `forward_auth` in the virtual host, which Caddy runs earlier.
+  The browser keeps the cookie for a week unless `sessionDuration` is changed, while the token itself stays valid until the inference server revokes it.
 - `config.json` is for convenience, not access control, so access to models has to be enforced by the inference server.
 - Imported chats never carry a tool execution mode, and their approved but unexecuted tool calls are denied, so a shared backup cannot approve tools on its own.
 - MCP tools are prefixed with their server name, such as `docs__search`, so no tool can replace another or inherit its approval.

@@ -51,7 +51,7 @@ testers.runNixOSTest {
       t.assertEqual(curl("/", out="%{http_code} %{redirect_url}"), "302 http://localhost/chat/")
       t.assertEqual(curl("/", "--request", "POST", out="%{http_code}"), "200")
       t.assertEqual(loads(curl("/chat/config.json"))["auth"], "cookie")
-      t.assertEqual(login("secret", out="%header{set-cookie}"), "__Host-bearchat=secret; Max-Age=43200; Path=/; Secure; HttpOnly; SameSite=Strict")
+      t.assertEqual(login("secret", out="%header{set-cookie}"), "__Host-bearchat=secret; Max-Age=604800; Path=/; Secure; HttpOnly; SameSite=Strict")
       t.assertEqual(login("wrong", out="%{http_code} %header{www-authenticate}"), '401 Bearer error="invalid_token"')
       t.assertEqual(login("secret", site="cross-site"), "400")
       t.assertEqual(models("same-origin"), "Bearer secret|")

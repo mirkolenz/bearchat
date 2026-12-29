@@ -53,7 +53,7 @@ in
     };
     sessionDuration = mkOption {
       type = with types; nullOr ints.positive;
-      default = 12 * 60 * 60;
+      default = 7 * 24 * 60 * 60;
       description = "Seconds until the session cookie expires, `null` keeps it until the browser closes.";
     };
     apiPath = mkOption {
