@@ -102,12 +102,11 @@ function trackCalls(url: string, tool: Tool): Tool {
 /** Whether an HTTPS page must not request the URL, since browsers only trust plain HTTP to loopback hosts. */
 function isMixedContent(url: string): boolean {
   const { protocol, hostname } = new URL(url);
-  // URLs canonicalize IPv4 addresses,
-  // so the prefix only mistakes domains such as 127.example.org, which lose just this explanation
   const loopback =
     ["localhost", "[::1]"].includes(hostname) ||
     hostname.endsWith(".localhost") ||
-    hostname.startsWith("127.");
+    // URLs canonicalize IPv4 addresses, unlike domains such as 127.example.org
+    (z.ipv4().safeParse(hostname).success && hostname.startsWith("127."));
   return location.protocol === "https:" && protocol === "http:" && !loopback;
 }
 
