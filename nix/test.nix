@@ -32,7 +32,7 @@ testers.runNixOSTest {
           return machine.succeed(join(["curl", "--silent", "--max-time", "5", *write, *args, f"http://localhost{path}"]))
 
       def login(token: str, site: str = "same-origin", out: str = "%{http_code}") -> str:
-          return curl("/chat/auth/login", "--request", "POST", "--header", f"Sec-Fetch-Site: {site}", "--header", f"X-BearChat-Token: {token}", out=out)
+          return curl("/chat/auth/login", "--request", "POST", "--header", f"Sec-Fetch-Site: {site}", "--header", f"Authorization: Bearer {token}", out=out)
 
       def models(site: str) -> str:
           return curl("/v1/models", "--header", f"Sec-Fetch-Site: {site}", "--header", "Cookie: __Host-bearchat=secret; other=1")
@@ -47,12 +47,14 @@ testers.runNixOSTest {
       t.assertEqual(curl("/", "--request", "POST", out="%{http_code}"), "200")
       t.assertEqual(loads(curl("/chat/config.json"))["auth"], "cookie")
       t.assertEqual(login("secret", out="%header{set-cookie}"), "__Host-bearchat=secret; Max-Age=43200; Path=/; Secure; HttpOnly; SameSite=Strict")
-      t.assertEqual(login("wrong"), "401")
+      t.assertEqual(login("wrong", out="%{http_code} %header{www-authenticate}"), '401 Bearer error="invalid_token"')
       t.assertEqual(login("secret", site="cross-site"), "400")
       t.assertEqual(models("same-origin"), "Bearer secret|")
       t.assertEqual(models("cross-site"), "")
       t.assertEqual(caching(""), "br no-store")
       t.assertEqual(caching(f"assets/{wasm}"), "br public, max-age=31536000, immutable")
       t.assertEqual(caching("assets/missing.js"), " no-store")
+      machine.succeed("grep --recursive --quiet /chat/auth/login /var/log/caddy")
+      machine.fail("grep --recursive --quiet secret /var/log/caddy")
     '';
 }

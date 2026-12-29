@@ -162,7 +162,7 @@ For other web servers, [`nix/module.nix`](nix/module.nix) shows the required rou
   A stricter policy set by the web server applies in addition, such as `connect-src 'self'` if no remote MCP servers are used.
 - In token mode, the token is bound to the server it was entered for and is never written to IndexedDB or exports.
 - Redirects of the inference server are rejected, so chats only reach the server that was entered.
-- Since the login request carries a custom header, browsers refuse to send it from other sites.
+- Since the login request carries the token in the `Authorization` header, browsers refuse to send it from other sites and Caddy redacts it in its logs.
 - In cookie mode, every page of the same origin can use the session, so serve BearChat from a host without other apps.
 - `config.json` is for convenience, not access control, so access to models has to be enforced by the inference server.
 - Imported chats never carry a tool execution mode, and their approved but unexecuted tool calls are denied, so a shared backup cannot approve tools on its own.

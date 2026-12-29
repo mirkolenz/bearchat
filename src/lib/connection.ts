@@ -123,9 +123,12 @@ const connectionFetch: typeof fetch = async (input, init) => {
   }
 };
 
+// also used for the login, since servers such as Caddy redact this header in their logs
+const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
 async function openSession(connection: Connection): Promise<Session> {
   const response = await connectionFetch(new URL("models", connection.baseURL), {
-    headers: connection.apiKey ? { Authorization: `Bearer ${connection.apiKey}` } : {},
+    headers: connection.apiKey ? bearer(connection.apiKey) : {},
     // bounded, so that a server that never answers cannot stall the startup
     signal: AbortSignal.timeout(10_000),
   });
@@ -172,11 +175,8 @@ export async function resumeSession(): Promise<{ session?: Session; error?: stri
 export async function signIn(serverURL: string, token: string): Promise<Session> {
   if (config.auth === "cookie" && fixedBaseURL !== undefined) {
     // The proxy validates the token before setting the cookie.
-    // Its custom header forces a CORS preflight, which prevents cross-site login requests.
-    const response = await fetch(loginPath, {
-      method: "POST",
-      headers: { "X-BearChat-Token": token },
-    });
+    // The header forces a CORS preflight, which prevents cross-site login requests.
+    const response = await connectionFetch(loginPath, { method: "POST", headers: bearer(token) });
 
     if (response.status === 401) {
       throw new UnauthorizedError();

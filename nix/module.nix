@@ -110,23 +110,22 @@ in
               method POST
               path /auth/login
               header Sec-Fetch-Site same-origin
-              header_regexp token X-BearChat-Token ^[\w.~+/=-]+$
+              header_regexp token Authorization "^Bearer ([\w.~+/=-]+)$"
             }
             # the token is only stored after the API accepted it
             handle @bearchat_login {
               method GET
               rewrite * ${cfg.apiPath}/models
-              request_header Authorization "Bearer {re.token.0}"
               request_header -Cookie
-              request_header -X-BearChat-Token
               reverse_proxy ${cfg.upstream} {
                 @accepted status 2xx
                 handle_response @accepted {
-                  header Set-Cookie "${cookie}={re.token.0}; ${maxAge}${cookieAttributes}"
+                  header Set-Cookie "${cookie}={re.token.1}; ${maxAge}${cookieAttributes}"
                   respond 204
                 }
                 @rejected status 401 403
                 handle_response @rejected {
+                  header WWW-Authenticate `Bearer error="invalid_token"`
                   respond 401
                 }
               }
