@@ -96,6 +96,11 @@ in
     services.caddy = {
       enable = lib.mkDefault true;
       virtualHosts.${cfg.virtualHost}.extraConfig = ''
+        ${lib.optionalString proxied ''
+          # browsers send the cookie to the whole host, but only the API may receive the token
+          @bearchat_other not path ${cfg.apiPath}/*
+          request_header @bearchat_other Cookie "${cookie}=[^;]*;? *" ""
+        ''}
         ${lib.optionalString (cfg.path != "") "redir ${cfg.path} ${cfg.path}/"}
         ${lib.optionalString cfg.redirectRoot ''
           @bearchat_root {

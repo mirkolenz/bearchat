@@ -12,6 +12,11 @@ testers.runNixOSTest {
       redirectRoot = true;
       upstream = "localhost:8081";
     };
+    services.caddy.virtualHosts."http://localhost".extraConfig = ''
+      handle /other/* {
+        respond "{http.request.header.Cookie}"
+      }
+    '';
     services.caddy.virtualHosts."http://localhost:8081".extraConfig = ''
       @authorized header Authorization "Bearer secret"
       handle @authorized {
@@ -51,6 +56,7 @@ testers.runNixOSTest {
       t.assertEqual(login("secret", site="cross-site"), "400")
       t.assertEqual(models("same-origin"), "Bearer secret|")
       t.assertEqual(models("cross-site"), "")
+      t.assertEqual(curl("/other/", "--header", "Cookie: a=1; __Host-bearchat=secret; b=2"), "a=1; b=2")
       t.assertEqual(caching(""), "br no-store")
       t.assertEqual(caching(f"assets/{wasm}"), "br public, max-age=31536000, immutable")
       t.assertEqual(caching("assets/missing.js"), " no-store")
