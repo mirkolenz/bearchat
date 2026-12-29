@@ -1,4 +1,4 @@
-import { isFileUIPart, isToolUIPart, validateUIMessages } from "ai";
+import { isFileUIPart, isReasoningFileUIPart, isToolUIPart, validateUIMessages } from "ai";
 import { Dexie, liveQuery } from "dexie";
 
 import { t } from "@/i18n";
@@ -48,11 +48,18 @@ async function deleteUnusedBlobs(hashes: string[]) {
   await db.blobs.bulkDelete([...new Set(hashes)].filter((hash) => !used.has(hash)));
 }
 
-/** Rewrites the URLs of a message's binary content, in file parts and in the images of tool results. */
+/** Rewrites the URLs of a message's binary content, in file parts, steered messages and the images of tool results. */
 function mapContentURLs(message: ChatMessage, map: (url: string) => string): ChatMessage {
   const parts = message.parts.map((part) => {
-    if (isFileUIPart(part)) {
+    if (isFileUIPart(part) || isReasoningFileUIPart(part)) {
       return { ...part, url: map(part.url) };
+    }
+
+    if (part.type === "steering-message") {
+      const steered = part.parts.map((item) =>
+        isFileUIPart(item) ? { ...item, url: map(item.url) } : item,
+      );
+      return { ...part, parts: steered };
     }
 
     if (!isToolUIPart(part) || part.state !== "output-available") {
