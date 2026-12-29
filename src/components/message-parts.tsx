@@ -195,6 +195,8 @@ function ToolCall({ part, responses }: { part: ToolPart; responses?: Responses }
       title={getToolName(part)}
       description={t(($) => $.tool.states[part.state])}
       status={failed ? "error" : running ? "running" : undefined}
+      // the user approves the input, so it is in view
+      expanded={part.state === "approval-requested"}
       contentClassName="flex flex-col gap-3"
       footer={
         part.state === "approval-requested" &&
@@ -219,13 +221,18 @@ function ToolCall({ part, responses }: { part: ToolPart; responses?: Responses }
         )
       }
     >
-      <ToolValue label={t(($) => $.tool.input)} value={part.input} />
+      <ToolInput input={part.input} />
       {part.state === "output-available" && (
         <ToolValue label={t(($) => $.tool.output)} value={part.output} />
       )}
       <ToolError part={part} />
     </TraceSection>
   );
+}
+
+/** The input as JSON text, since arguments shaped like a tool result would otherwise hide the others from the approval. */
+function ToolInput({ input }: { input: unknown }) {
+  return <ToolValue label={t(($) => $.tool.input)} value={JSON.stringify(input, null, 2)} />;
 }
 
 /** The error of a failed tool call, nothing for other calls. */
@@ -242,6 +249,8 @@ function ToolError({ part }: { part: ToolPart }) {
 }
 
 interface TraceSectionProps extends TraceHeaderProps {
+  // whether the content shows until the user toggles it
+  expanded?: boolean;
   contentClassName?: string;
   // below the collapsible, such as actions that stay visible
   footer?: ReactNode;
@@ -249,10 +258,18 @@ interface TraceSectionProps extends TraceHeaderProps {
 }
 
 /** A collapsible step of a reply, whose header shows its state and whose content opens on click. */
-export function TraceSection({ contentClassName, footer, children, ...header }: TraceSectionProps) {
+export function TraceSection({
+  expanded = false,
+  contentClassName,
+  footer,
+  children,
+  ...header
+}: TraceSectionProps) {
+  const [open, setOpen] = useState<boolean>();
+
   return (
     <Trace>
-      <TraceCollapsible>
+      <TraceCollapsible open={open ?? expanded} onOpenChange={setOpen}>
         <TraceHeader {...header} />
         <TraceCollapsibleContent className={contentClassName}>{children}</TraceCollapsibleContent>
       </TraceCollapsible>
@@ -421,24 +438,18 @@ function TodoCall({ todos }: { todos: Todo[] }) {
 }
 
 function Reasoning({ part, streaming }: { part: ReasoningUIPart; streaming: boolean }) {
-  const [open, setOpen] = useState<boolean>();
   const running = streaming && part.state === "streaming";
   const seconds = useElapsedSeconds(running);
 
-  // Opens while the model is thinking unless the user toggled it.
   return (
-    <Trace>
-      <TraceCollapsible open={open ?? running} onOpenChange={setOpen}>
-        <TraceHeader
-          icon={<BrainIcon />}
-          title={t(($) => $.message[running ? "thinking" : "thoughts"])}
-          description={running && secondsDuration.format(seconds)}
-          status={running ? "running" : undefined}
-        />
-        <TraceCollapsibleContent>
-          <Markdown streaming={running}>{part.text}</Markdown>
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
-    </Trace>
+    <TraceSection
+      icon={<BrainIcon />}
+      title={t(($) => $.message[running ? "thinking" : "thoughts"])}
+      description={running && secondsDuration.format(seconds)}
+      status={running ? "running" : undefined}
+      expanded={running}
+    >
+      <Markdown streaming={running}>{part.text}</Markdown>
+    </TraceSection>
   );
 }
