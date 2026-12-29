@@ -117,6 +117,8 @@ Tools need a server with tool calling, for example vLLM with `--enable-auto-tool
 
 ## Nix
 
+With `nix run github:mirkolenz/bearchat`, BearChat is served on <http://localhost:4173>, or on another address with `-- --listen localhost:8000`.
+
 ```nix
 bearchat.packages.${system}.default.override {
   settings = {

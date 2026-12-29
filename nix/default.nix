@@ -26,6 +26,16 @@
         nixos = pkgs.callPackage ./test.nix { module = self.nixosModules.default; };
       };
       packages.default = pkgs.callPackage ./package.nix { };
+      # The package only holds static files, so running it serves them locally.
+      apps.default = {
+        program = pkgs.writeShellApplication {
+          name = "bearchat";
+          text = ''
+            exec ${lib.getExe pkgs.caddy} file-server --root ${config.packages.default} --listen localhost:4173 --precompressed br "$@"
+          '';
+        };
+        meta.description = "Serve BearChat on localhost";
+      };
       treefmt = {
         projectRootFile = "flake.nix";
         programs = {
