@@ -5,25 +5,29 @@ testers.runNixOSTest {
   name = "bearchat";
   nodes.machine = {
     imports = [ module ];
-    services.bearchat = {
-      enable = true;
-      virtualHost = "http://localhost";
-      path = "/chat";
-      redirectRoot = true;
-      upstream = "localhost:8081";
+    services = {
+      bearchat = {
+        enable = true;
+        virtualHost = "http://localhost";
+        path = "/chat";
+        redirectRoot = true;
+        upstream = "localhost:8081";
+      };
+      caddy.virtualHosts = {
+        "http://localhost".extraConfig = ''
+          handle /other/* {
+            respond "{http.request.header.Cookie}"
+          }
+        '';
+        "http://localhost:8081".extraConfig = ''
+          @authorized header Authorization "Bearer secret"
+          handle @authorized {
+            respond "{http.request.header.Authorization}|{http.request.header.Cookie}"
+          }
+          respond 401
+        '';
+      };
     };
-    services.caddy.virtualHosts."http://localhost".extraConfig = ''
-      handle /other/* {
-        respond "{http.request.header.Cookie}"
-      }
-    '';
-    services.caddy.virtualHosts."http://localhost:8081".extraConfig = ''
-      @authorized header Authorization "Bearer secret"
-      handle @authorized {
-        respond "{http.request.header.Authorization}|{http.request.header.Cookie}"
-      }
-      respond 401
-    '';
   };
   testScript =
     { nodes, ... }:

@@ -63,7 +63,7 @@ in
       description = "URL path of the API proxied to `upstream`, which is forwarded unchanged.";
     };
     settings = mkOption {
-      type = (pkgs.formats.json { }).type;
+      inherit (pkgs.formats.json { }) type;
       default = { };
       example = {
         title = "Inference";
