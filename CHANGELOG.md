@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.2.7](https://github.com/mirkolenz/bearchat/compare/v1.2.6...v1.2.7) (2026-12-29)
+
+### Bug Fixes
+
+* **a11y:** name pickers by value and keep focus on deletion ([b635f3f](https://github.com/mirkolenz/bearchat/commit/b635f3fe41ab79e829964a539d4a437bf3ffbca2))
+* **auth:** send login token as standard bearer token ([e04d504](https://github.com/mirkolenz/bearchat/commit/e04d50432666f8d135aa2668025fc290d428fc05))
+* **connection:** reject redirects of inference server ([22792e1](https://github.com/mirkolenz/bearchat/commit/22792e19aa2cfe08be4b25c50efd94f6c102258a))
+* **markdown:** remove links from diagrams ([1cfc737](https://github.com/mirkolenz/bearchat/commit/1cfc737b97e193d54be55bb302d23384f520803d))
+* **mcp:** recognize only loopback addresses as local ([b4a424b](https://github.com/mirkolenz/bearchat/commit/b4a424b737a59089cc2e299ff259f3be76e5b1db))
+* **nix:** keep sessions for one week by default ([ab4e167](https://github.com/mirkolenz/bearchat/commit/ab4e1670972713571bb4ed0e950989851c168e54))
+* **nix:** serve app locally with nix run ([1e20768](https://github.com/mirkolenz/bearchat/commit/1e2076838641111b825c8fb348512ab2c8f464e4))
+* **nix:** use session cookie only for requests of scripts ([a860bb7](https://github.com/mirkolenz/bearchat/commit/a860bb754db43c87a3785f37bd33dfe76d7c296d))
+* **nix:** withhold session cookie from other services of host ([8ed1294](https://github.com/mirkolenz/bearchat/commit/8ed12946d483dfa024a391d50145ba9fadd00137))
+* **sidebar:** allow opening chats in new tabs ([68025e5](https://github.com/mirkolenz/bearchat/commit/68025e54d1ead39efc689e67ce214cea9f3f5f8b))
+* **speech:** read aloud with on-device voices only ([97c80a2](https://github.com/mirkolenz/bearchat/commit/97c80a2f95499066ad976fc63ad3e7d8ef6c2263))
+* **speech:** report dictation failures and show preparation ([a4d3991](https://github.com/mirkolenz/bearchat/commit/a4d3991826095c9de91d019092168f4b9f050bcb))
+* **threads:** deny pending approvals of imported chats ([17c7454](https://github.com/mirkolenz/bearchat/commit/17c74543df4a8400081e0183597705c9f655f387))
+* **threads:** keep URLs of MCP servers out of exports ([183e550](https://github.com/mirkolenz/bearchat/commit/183e550946cb74481ee491182d4aa24e291ce95b))
+* **threads:** reject imports with remote files in steered messages or reasoning ([6611b9a](https://github.com/mirkolenz/bearchat/commit/6611b9a258641e26ff1fa89c1f3a47a3534abfba))
+* **tools:** show complete input while approval is pending ([ce19a1d](https://github.com/mirkolenz/bearchat/commit/ce19a1df9a82578564b4b7cb446af2deb39da0aa))
+
+### Performance Improvements
+
+* **chat:** render message field only when its inputs change ([020269f](https://github.com/mirkolenz/bearchat/commit/020269f5e275c5410ab6d15d80bbd845da5b4a82))
+
 ## [1.2.6](https://github.com/mirkolenz/bearchat/compare/v1.2.5...v1.2.6) (2026-12-28)
 
 ### Bug Fixes
