@@ -159,6 +159,7 @@ For other web servers, [`nix/module.nix`](nix/module.nix) shows the required rou
 - The build embeds a strict Content Security Policy that only allows scripts from the app itself.
   It permits WebAssembly for the Python sandbox, which has no access to the network or the page.
   It also blocks remote images, so model output cannot leak chat contents through image URLs.
+  Links in replies only open after a confirmation that shows their URL, and links in diagrams are removed.
   A stricter policy set by the web server applies in addition, such as `connect-src 'self'` if no remote MCP servers are used.
 - In token mode, the token is bound to the server it was entered for and is never written to IndexedDB or exports.
 - Redirects of the inference server are rejected, so chats only reach the server that was entered.

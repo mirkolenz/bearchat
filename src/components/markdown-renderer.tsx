@@ -13,6 +13,19 @@ import { lazy } from "@/lib/utils";
 const loadMermaid = lazy(
   async (): Promise<DiagramPlugin> => (await import("@streamdown/mermaid")).mermaid,
 );
+/** Drops the links of a diagram, which would open without the confirmation that other links of a reply ask for. */
+function withoutLinks(svg: string): string {
+  const { body } = new DOMParser().parseFromString(svg, "text/html");
+
+  // HTML labels may also hold the areas of image maps
+  for (const link of body.querySelectorAll("a, area")) {
+    link.removeAttribute("href");
+    link.removeAttribute("xlink:href");
+  }
+
+  return body.innerHTML;
+}
+
 const mermaid: DiagramPlugin = {
   name: "mermaid",
   type: "diagram",
@@ -21,7 +34,11 @@ const mermaid: DiagramPlugin = {
     initialize: (options) => {
       config = options;
     },
-    render: async (id, source) => (await loadMermaid()).getMermaid(config).render(id, source),
+    render: async (id, source) => {
+      const { svg } = await (await loadMermaid()).getMermaid(config).render(id, source);
+
+      return { svg: withoutLinks(svg) };
+    },
   }),
 };
 
