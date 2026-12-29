@@ -9,7 +9,7 @@ import {
   type SettingKey,
   settingsSchema,
 } from "@/lib/schemas";
-import { createStore } from "@/lib/store";
+import { createStore, useStoreValue } from "@/lib/store";
 
 // Settings are resolved from these layers, later ones take precedence:
 // built-in, deployment (`defaults` in config.json), user (this browser), chat (stored with each chat),
@@ -85,7 +85,7 @@ window.addEventListener("storage", (event) => {
 
 /** The settings of this browser without a chat layer, which new chats start from. */
 export function useUserSettings(): Settings {
-  return userSettings.useValue();
+  return useStoreValue(userSettings);
 }
 
 /**
@@ -102,10 +102,12 @@ function withServedModel(settings: Settings, models: Model[]): ResolvedSettings 
 
 /**
  * The settings of a chat.
- * As a hook, the React Compiler keeps its result the same object until an input changes.
+ * The React Compiler keeps the result the same object until an input changes,
+ * which it only does if no hook is called within the expression.
  */
 export function useChatSettings(chat: ChatSettings, models: Model[]): ResolvedSettings {
-  return withServedModel(resolveSettings(useUserSettings(), chat), models);
+  const user = useUserSettings();
+  return withServedModel(resolveSettings(user, chat), models);
 }
 
 /** The current settings of a chat outside of React, such as for a reply that runs in the background. */

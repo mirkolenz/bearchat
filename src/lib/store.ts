@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-/** A value outside of React, which components re-render with whenever it is replaced. */
+/** A value outside of React, which components read with useStoreValue. */
 export interface Store<T> {
   get: () => T;
   set: (value: T) => void;
@@ -8,7 +8,6 @@ export interface Store<T> {
   subscribe: (listener: () => void) => () => void;
   // resolves once the value satisfies the predicate, checked now and after every change, or once the signal aborts
   when: (predicate: (value: T) => boolean, signal?: AbortSignal) => Promise<void>;
-  useValue: () => T;
 }
 
 export function createStore<T>(initial: T): Store<T> {
@@ -46,6 +45,13 @@ export function createStore<T>(initial: T): Store<T> {
     },
     subscribe,
     when,
-    useValue: () => useSyncExternalStore(subscribe, get),
   };
+}
+
+/**
+ * The value of a store, which re-renders the component whenever it is replaced.
+ * Not a method of the store, since the React Compiler skips components that call hooks of values that may change.
+ */
+export function useStoreValue<T>({ subscribe, get }: Store<T>): T {
+  return useSyncExternalStore(subscribe, get);
 }

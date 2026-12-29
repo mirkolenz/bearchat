@@ -6,7 +6,7 @@ import { fingerprintTools, isDeepEqualData, type ToolSet } from "ai";
 import { z } from "zod";
 
 import { serverRecords } from "@/lib/server-storage";
-import { createStore } from "@/lib/store";
+import { createStore, useStoreValue } from "@/lib/store";
 
 // The AI SDK's fingerprint of the description, input schema and title,
 // plus the read-only hint, since it decides whether a tool runs without approval.
@@ -25,7 +25,7 @@ export interface ToolChanges {
 
 const changes = createStore<ReadonlyMap<string, ToolChanges>>(new Map());
 
-export const useToolChanges = changes.useValue;
+export const useToolChanges = () => useStoreValue(changes);
 export const forgetPins = trusted.retain;
 
 function setChanges(url: string, next: ToolChanges) {

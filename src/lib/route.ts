@@ -1,5 +1,5 @@
 import { threadSchema } from "@/lib/schemas";
-import { createStore } from "@/lib/store";
+import { createStore, useStoreValue } from "@/lib/store";
 import { type LoadedThread, loadThread, watchDeletedThreads } from "@/lib/threads";
 
 // The active chat lives in the query string, which static file servers ignore.
@@ -145,7 +145,7 @@ export async function startRouting(): Promise<Page> {
 }
 
 export function usePage(): Page {
-  const current = page.useValue();
+  const current = useStoreValue(page);
 
   if (current === undefined) {
     throw new Error("The page is rendered before routing started");
@@ -156,5 +156,5 @@ export function usePage(): Page {
 
 /** The chat that is shown or being opened, replaced by every navigation, also to the same chat. */
 export function useTarget(): Route | undefined {
-  return target.useValue();
+  return useStoreValue(target);
 }

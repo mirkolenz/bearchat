@@ -5,7 +5,7 @@
 import { useEffect } from "react";
 
 import { imageFormat, isImageName, splitExtension } from "@/lib/convert";
-import { createStore } from "@/lib/store";
+import { createStore, useStoreValue } from "@/lib/store";
 import {
   decodeText,
   exclusive,
@@ -295,7 +295,7 @@ channel.addEventListener("message", changed);
 /** The number of changes of the files so far, which changes after every change of this and other tabs. */
 export const fileRevision = (): number => revision;
 /** The revision for the interface, see shownRevision. */
-export const useFileRevision = shownRevision.useValue;
+export const useFileRevision = (): number => useStoreValue(shownRevision);
 
 /** The paths of all files, undefined until they are listed, which starts on first use and follows every change. */
 export function useFilePaths(): readonly StoredPath[] | undefined {
@@ -305,7 +305,7 @@ export function useFilePaths(): readonly StoredPath[] | undefined {
     }
   }, []);
 
-  return latestPaths.useValue();
+  return useStoreValue(latestPaths);
 }
 
 /** Runs a change of the files under the lock, reporting it once, also if it failed part of the way. */

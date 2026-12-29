@@ -57,6 +57,7 @@ import { type PromptMessages } from "@/lib/mcp-prompts";
 import { openThread, type Route } from "@/lib/route";
 import { chatSettingsSchema } from "@/lib/schemas";
 import { type Settings, updateUserSettings, useChatSettings } from "@/lib/settings";
+import { useStoreValue } from "@/lib/store";
 import { type LoadedThread, updateThread } from "@/lib/threads";
 import { askToolName } from "@/lib/tools/ask";
 import { currentTodos, type Todo } from "@/lib/tools/todo";
@@ -80,7 +81,7 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
   // a chat whose reply still runs is shown as it is, instead of as it was loaded
   const [open] = useState(() => openChat(id, temporary, initial, session));
   useEffect(() => showChat(open), [open]);
-  const settings = useChatSettings(open.settings.useValue(), session.models);
+  const settings = useChatSettings(useStoreValue(open.settings), session.models);
 
   // Connects to the MCP servers before the first message, whose request reports the servers that cannot be reached.
   useEffect(() => {
@@ -97,13 +98,15 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
     experimental_queuedMessages: queued,
     experimental_removeQueuedMessage: unqueue,
   } = useChat({ chat: open.chat, throttle: renderInterval });
-  const summarizing = open.compaction.useValue() !== undefined;
+  const summarizing = useStoreValue(open.compaction) !== undefined;
   const busy = isBusy(status, summarizing);
   // a checkpoint replaces the history, whose size is known again after the next reply
   const contextUsed = messages.findLast(
     (message) => message.role === "assistant" || isCheckpoint(message),
   )?.metadata?.contextTokens;
   const last = messages.at(-1);
+  // apart from the callback, which would otherwise change with every update of a streaming reply
+  const canCompact = last !== undefined && !isCheckpoint(last) && !awaitsUser(last);
   const todos = currentTodos(messages);
 
   // Changes apply to the user settings, and chat-scoped keys are also stored with the chat.
@@ -253,11 +256,7 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
         }
         onInsertMessages={insert}
         // a summary would cut off the tool calls that wait for approval
-        onCompact={
-          last === undefined || isCheckpoint(last) || awaitsUser(last)
-            ? undefined
-            : () => void compactChat(open)
-        }
+        onCompact={canCompact ? () => void compactChat(open) : undefined}
         onStop={() => void stopChat(open)}
       />
     </>

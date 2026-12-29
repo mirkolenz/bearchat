@@ -12,7 +12,7 @@ import { t } from "@/i18n";
 import { requestInput } from "@/lib/elicitation";
 import { serverRecords } from "@/lib/server-storage";
 import type { Settings } from "@/lib/settings";
-import { createStore } from "@/lib/store";
+import { createStore, useStoreValue } from "@/lib/store";
 import { changedTools, forgetPins, type ToolPins, toolPins } from "@/lib/tool-pins";
 import { mcpContentTool } from "@/lib/tools/content";
 import { errorMessage } from "@/lib/utils";
@@ -335,7 +335,7 @@ export type ServerCheck =
 // the outcome of the last connection check by server URL
 const checks = createStore<ReadonlyMap<string, ServerCheck>>(new Map());
 
-export const useServerChecks = checks.useValue;
+export const useServerChecks = () => useStoreValue(checks);
 
 async function countTools(url: string): Promise<number> {
   const mcp = await connect(url);

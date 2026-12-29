@@ -22,7 +22,7 @@ import {
   threadSchema,
 } from "@/lib/schemas";
 import type { ChatSettings } from "@/lib/settings";
-import { createStore } from "@/lib/store";
+import { createStore, useStoreValue } from "@/lib/store";
 import { agentReply } from "@/lib/tools/agents";
 import { contentResultSchema } from "@/lib/tools/content";
 import { downloadFile, exclusive, memoize, now } from "@/lib/utils";
@@ -218,7 +218,7 @@ export function watchDeletedThreads(listener: (ids: string[]) => void): () => vo
 
 /** The chats, most recently updated first. */
 export function useThreads(): Thread[] {
-  return threadList.useValue();
+  return useStoreValue(threadList);
 }
 
 /**

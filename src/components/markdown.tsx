@@ -1,5 +1,5 @@
 import type { renderMarkdown } from "@/components/markdown-renderer";
-import { createStore } from "@/lib/store";
+import { createStore, useStoreValue } from "@/lib/store";
 import { lazy } from "@/lib/utils";
 
 export interface MarkdownProps {
@@ -16,7 +16,7 @@ export const loadMarkdown = lazy(async () => {
 
 /** Markdown, shown as plain text until the renderer is loaded. */
 export function Markdown(props: MarkdownProps) {
-  const render = renderer.useValue();
+  const render = useStoreValue(renderer);
   return render === undefined ? (
     <div className="whitespace-pre-wrap">{props.children}</div>
   ) : (

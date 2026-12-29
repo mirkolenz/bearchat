@@ -1,6 +1,6 @@
 import type { ElicitationRequest, ElicitResult } from "@ai-sdk/mcp";
 
-import { createStore } from "@/lib/store";
+import { createStore, useStoreValue } from "@/lib/store";
 
 // Requests for user input that MCP servers send while handling a tool call, answered one at a time.
 export interface InputRequest {
@@ -39,5 +39,5 @@ export function requestInput(
 
 /** The request to show next, if any. */
 export function useInputRequest(): InputRequest | undefined {
-  return queue.useValue()[0];
+  return useStoreValue(queue)[0];
 }
