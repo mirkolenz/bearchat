@@ -169,6 +169,7 @@ For other web servers, [`nix/module.nix`](nix/module.nix) shows the required rou
   This does not cover services on other ports of the same hostname, since cookies ignore ports, or `forward_auth` in the virtual host, which Caddy runs earlier.
   The browser keeps the cookie for a week unless `sessionDuration` is changed, while the token itself stays valid until the inference server revokes it.
 - `config.json` is for convenience, not access control, so access to models has to be enforced by the inference server.
+  Anyone who can open the app can read it, so it must not contain secrets, such as MCP servers with a key in their URL.
 - Imported chats never carry a tool execution mode, and their approved but unexecuted tool calls are denied, so a shared backup cannot approve tools on its own.
 - MCP tools are prefixed with their server name, such as `docs__search`, so no tool can replace another or inherit its approval.
   Approvals are bound to the URL of the server and the definition of the tool they were requested for, and are denied if either changed meanwhile.
@@ -176,5 +177,6 @@ For other web servers, [`nix/module.nix`](nix/module.nix) shows the required rou
   The definitions a server lists first are pinned, and a tool that it adds or changes later, such as with new instructions in its description, asks for approval in every mode but `deny` until the changes are trusted in the settings.
 - MCP servers can only ask for input while one of their tool calls, prompts or resource reads runs.
 - Headers with the keys of MCP servers live in the tab's sessionStorage only, like the token in token mode, and are dropped once their server is removed, on sign-out and on reset.
+  Keys in the URL of a server are kept in localStorage with the settings instead, but never reach exports.
   No browser storage keeps keys from scripts on the page, so the Content Security Policy is their protection.
 - Dictation only runs on-device, so audio never leaves the browser.

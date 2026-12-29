@@ -10,6 +10,7 @@ import {
   isCheckpoint,
   messageText,
   turns,
+  withoutToolMetadata,
 } from "@/lib/messages";
 import { dataURL } from "@/lib/convert";
 import { db, type MessageRow, type Thread } from "@/lib/db";
@@ -389,7 +390,9 @@ async function exportThreads(ids?: readonly string[]): Promise<string> {
   const threads = await Array.fromAsync(listed, async (thread) => ({
     ...thread,
     messages: await Promise.all(
-      (await loadThread(thread.id)).messages.map((message) => mapContentURLsAsync(message, encode)),
+      (await loadThread(thread.id)).messages.map((message) =>
+        mapContentURLsAsync(withoutToolMetadata(message), encode),
+      ),
     ),
   }));
 

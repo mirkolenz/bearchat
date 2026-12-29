@@ -77,6 +77,11 @@ export function denyApprovals(
   );
 }
 
+/** Drops the metadata of the tool calls, which holds the URL of their MCP server, where some servers take a key. */
+export function withoutToolMetadata(message: ChatMessage): ChatMessage {
+  return mapToolCalls(message, (part) => ({ ...part, toolMetadata: undefined }));
+}
+
 /**
  * Ends the tool calls that a stopped or failed reply left unfinished, or that the user did not respond to,
  * which the next request could not continue otherwise.
