@@ -161,6 +161,7 @@ For other web servers, [`nix/module.nix`](nix/module.nix) shows the required rou
   It also blocks remote images, so model output cannot leak chat contents through image URLs.
   A stricter policy set by the web server applies in addition, such as `connect-src 'self'` if no remote MCP servers are used.
 - In token mode, the token is bound to the server it was entered for and is never written to IndexedDB or exports.
+- Redirects of the inference server are rejected, so chats only reach the server that was entered.
 - Since the login request carries a custom header, browsers refuse to send it from other sites.
 - In cookie mode, every page of the same origin can use the session, so serve BearChat from a host without other apps.
 - `config.json` is for convenience, not access control, so access to models has to be enforced by the inference server.

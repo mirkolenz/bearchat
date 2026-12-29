@@ -294,6 +294,9 @@ export const en = {
     tokenRejected: "The server rejected the token",
     urlProtocol: "The server URL must use http or https",
     urlQuery: "The server URL cannot have a query or fragment",
+    redirected: "The server redirects to another address, enter that address instead",
+    unreachable:
+      "The server cannot be reached, redirects to another address, or does not allow requests from this page",
     listModels: "Listing models failed with status {{status}}",
     noModels: "The server does not list any models",
     lockedModel: "The locked model {{model}} is not served",

@@ -24,7 +24,7 @@ import { z } from "zod";
 import { t } from "@/i18n";
 import { blobHash, loadBlob } from "@/lib/blobs";
 import { fileText } from "@/lib/convert";
-import type { Connection } from "@/lib/connection";
+import { type Connection, inferenceFetch } from "@/lib/connection";
 import { encodeError } from "@/lib/errors";
 import { type ServerErrorHandler, toolDefinition } from "@/lib/mcp";
 import type { ResolvedSettings } from "@/lib/settings";
@@ -149,6 +149,7 @@ async function createAgent(context: ChatContext, mode: AgentMode, subagent = fal
     name: "bearchat",
     baseURL: connection.baseURL,
     apiKey: connection.apiKey,
+    fetch: inferenceFetch,
     includeUsage: true,
     // vLLM and llama.cpp enforce JSON schemas through guided decoding
     supportsStructuredOutputs: true,

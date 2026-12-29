@@ -96,8 +96,35 @@ export function canSignOut(connection: Connection): boolean {
   return config.auth === "cookie" || fixedBaseURL === undefined || connection.apiKey !== undefined;
 }
 
+/** Fails on redirects instead of following them, which could forward chats to another server than the entered one. */
+export const inferenceFetch: typeof fetch = async (input, init) => {
+  const response = await fetch(input, { ...init, redirect: "manual" });
+
+  if (response.type === "opaqueredirect") {
+    throw new Error(t(($) => $.errors.redirected));
+  }
+
+  return response;
+};
+
+/** Names the possible causes of a failed connection, which browsers do not tell apart. */
+const connectionFetch: typeof fetch = async (input, init) => {
+  try {
+    return await inferenceFetch(input, init);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error(
+        t(($) => $.errors.unreachable),
+        { cause: error },
+      );
+    }
+
+    throw error;
+  }
+};
+
 async function openSession(connection: Connection): Promise<Session> {
-  const response = await fetch(new URL("models", connection.baseURL), {
+  const response = await connectionFetch(new URL("models", connection.baseURL), {
     headers: connection.apiKey ? { Authorization: `Bearer ${connection.apiKey}` } : {},
     // bounded, so that a server that never answers cannot stall the startup
     signal: AbortSignal.timeout(10_000),

@@ -298,6 +298,9 @@ export const de: Translations = {
     tokenRejected: "Der Server hat das Token abgelehnt",
     urlProtocol: "Die Server-URL muss http oder https verwenden",
     urlQuery: "Die Server-URL darf keinen Query-String und kein Fragment enthalten",
+    redirected: "Der Server leitet auf eine andere Adresse um, bitte stattdessen diese eingeben",
+    unreachable:
+      "Der Server ist nicht erreichbar, leitet auf eine andere Adresse um oder erlaubt keine Anfragen von dieser Seite",
     listModels: "Die Modelle konnten nicht abgerufen werden, Status {{status}}",
     noModels: "Der Server bietet keine Modelle an",
     lockedModel: "Das festgelegte Modell {{model}} wird nicht angeboten",
