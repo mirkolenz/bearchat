@@ -38,6 +38,7 @@ import {
   denyApprovals,
   settleToolCalls,
   isCheckpoint,
+  isReadable,
   sinceCheckpoint,
   messageText,
   userMessage,
@@ -241,7 +242,11 @@ function prepareRequest(context: ChatContext, mode: AgentMode, messages: readonl
   return Promise.all([
     createAgent(context, mode),
     // such as questions that the user skipped, which the model cannot continue from otherwise
-    Promise.all(sinceCheckpoint(messages).map((message) => modelMessage(settleToolCalls(message)))),
+    Promise.all(
+      sinceCheckpoint(messages)
+        .filter(isReadable)
+        .map((message) => modelMessage(settleToolCalls(message))),
+    ),
   ]);
 }
 

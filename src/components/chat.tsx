@@ -37,7 +37,6 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
-import { toast } from "@/components/ui/toast";
 import { TraceLine, TraceTitle } from "@/components/ui/trace";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { t } from "@/i18n";
@@ -70,14 +69,6 @@ interface ThreadProps {
 }
 
 export function Thread({ route: { id, temporary }, thread: initial, session }: ThreadProps) {
-  useEffect(() => {
-    if (initial.skipped > 0) {
-      toast.add({
-        type: "error",
-        title: t(($) => $.chat.skipped, { count: initial.skipped }),
-      });
-    }
-  }, [initial.skipped]);
   // a chat whose reply still runs is shown as it is, instead of as it was loaded
   const [open] = useState(() => openChat(id, temporary, initial, session));
   useEffect(() => showChat(open), [open]);

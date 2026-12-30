@@ -8,18 +8,21 @@ import {
   denyApprovals,
   deriveTitle,
   isCheckpoint,
+  isReadable,
   messageText,
   turns,
+  unreadableMessage,
+  unreadableRow,
   withoutToolMetadata,
 } from "@/lib/messages";
 import { dataURL } from "@/lib/convert";
-import { db, type MessageRow, type Thread } from "@/lib/db";
+import { db, type MessageRow, type Thread, type ThreadRow } from "@/lib/db";
 import {
   backupSchema,
   chatSettingsSchema,
   jsonCodec,
   metadataSchema,
-  threadSchema,
+  salvage,
 } from "@/lib/schemas";
 import type { ChatSettings } from "@/lib/settings";
 import { createStore, useStoreValue } from "@/lib/store";
@@ -112,12 +115,18 @@ function blobHashes(message: ChatMessage): string[] {
   return contentURLs(message).flatMap((url) => blobHash(url) ?? []);
 }
 
+/** The row that stores a message, which for an unreadable one is its unchanged content. */
+function toRow(message: ChatMessage, threadId: string, position: number): MessageRow {
+  const row = unreadableRow(message) ?? { ...message, blobs: blobHashes(message) };
+  return { ...row, threadId, position };
+}
+
 /** What a saver last saw of a chat. */
 interface Base {
   // the stored revision, undefined for a chat that is not stored yet
   revision?: number;
-  // the messages of that revision, undefined if unknown, which writes all messages
-  messages?: readonly ChatMessage[];
+  // the messages of that revision
+  messages: readonly ChatMessage[];
 }
 
 /**
@@ -145,37 +154,30 @@ function writeThread(
       return stored === undefined ? "deleted" : "changed";
     }
 
-    const saved = base?.messages;
-    const rows: MessageRow[] = messages.flatMap((message, position) =>
-      saved?.[position] === message
-        ? []
-        : [{ ...message, threadId: id, position, blobs: blobHashes(message) }],
-    );
-    let dropped: string[];
-
-    if (saved === undefined) {
-      dropped = (await messagesOf(id).toArray()).flatMap((row) => row.blobs);
-      await messageKeysOf(id).delete();
-    } else {
-      // the saved messages that are replaced or removed
-      const stale = saved.filter((message, position) => messages[position] !== message);
-      dropped = stale.flatMap(blobHashes);
-      await db.messages.bulkDelete(stale.map((message) => [id, message.id]));
-    }
-
+    // the rows of the messages that the other version of the chat lacks at their position
+    const rowsBeside = (own: readonly ChatMessage[], other: readonly ChatMessage[] = []) =>
+      own.flatMap((message, position) =>
+        other[position] === message ? [] : toRow(message, id, position),
+      );
+    const rows = rowsBeside(messages, base?.messages);
+    const stale = base ? rowsBeside(base.messages, messages) : await messagesOf(id).toArray();
     const revision = (stored ?? 0) + 1;
     await db.threads.put({ ...build(existing), revision });
     await persistBlobs(rows.flatMap((row) => row.blobs));
+    await db.messages.bulkDelete(stale.map((row) => [id, row.id]));
     await db.messages.bulkPut(rows);
-    await deleteUnusedBlobs(dropped);
+    await deleteUnusedBlobs(stale.flatMap((row) => row.blobs));
     return revision;
   });
 }
 
+/** Reads a stored chat, whose settings are the only part that may be outdated. */
+function toThread(row: ThreadRow): Thread {
+  return { ...row, settings: salvage(chatSettingsSchema, row.settings) };
+}
+
 export async function listThreads(): Promise<Thread[]> {
-  const threads = await db.threads.orderBy("updatedAt").reverse().toArray();
-  // rows that no longer match the schema are skipped instead of breaking the list
-  return threads.flatMap((thread) => threadSchema.safeParse(thread).data ?? []);
+  return (await db.threads.orderBy("updatedAt").reverse().toArray()).map(toThread);
 }
 
 const threadList = createStore<Thread[]>([]);
@@ -224,13 +226,18 @@ export function useThreads(): Thread[] {
 /**
  * Validates messages against the AI SDK's message format,
  * including the replies of agents, which it accepts as any tool output.
+ * Data parts are rejected, since they only exist in memory.
  */
 async function validateMessages(messages: unknown[]): Promise<ChatMessage[]> {
   if (messages.length === 0) {
     return [];
   }
 
-  const validated = await validateUIMessages<ChatMessage>({ messages, metadataSchema });
+  const validated = await validateUIMessages<ChatMessage>({
+    messages,
+    metadataSchema,
+    dataSchemas: {},
+  });
   const replies = validated.flatMap((message) =>
     message.parts.flatMap((part) => (isToolUIPart(part) ? (agentReply(part) ?? []) : [])),
   );
@@ -238,27 +245,43 @@ async function validateMessages(messages: unknown[]): Promise<ChatMessage[]> {
   return validated;
 }
 
-/** Loads a chat, skipping messages that no longer match the AI SDK's message format. */
+const storedMessage = ({ id, role, metadata, parts }: MessageRow) => ({
+  id,
+  role,
+  metadata,
+  parts,
+});
+
+/** Reads a stored message without its outdated metadata, or keeps it as it is, see unreadableMessage. */
+async function salvageMessage(row: MessageRow): Promise<ChatMessage> {
+  try {
+    const metadata = row.metadata && salvage(metadataSchema.unwrap(), row.metadata);
+    const [message] = await validateMessages([{ ...storedMessage(row), metadata }]);
+    return message;
+  } catch {
+    return unreadableMessage(row);
+  }
+}
+
+async function toMessages(rows: MessageRow[]): Promise<ChatMessage[]> {
+  try {
+    return await validateMessages(rows.map(storedMessage));
+  } catch {
+    // only a chat with outdated messages is read message by message, to find them
+    return Promise.all(rows.map(salvageMessage));
+  }
+}
+
 export async function loadThread(id: string) {
   const { thread, rows } = await db.transaction("r", db.threads, db.messages, async () => ({
     thread: await db.threads.get(id),
     rows: await messagesOf(id).toArray(),
   }));
-  const stored = rows.map(({ id, role, metadata, parts }) => ({ id, role, metadata, parts }));
-  const validate = (messages: unknown[]) => validateMessages(messages).catch(() => undefined);
-  // only a chat with invalid messages is validated message by message, to keep the valid ones
-  const messages =
-    (await validate(stored)) ??
-    (await Promise.all(stored.map((message) => validate([message])))).flatMap(
-      (result) => result ?? [],
-    );
   return {
-    messages,
+    messages: await toMessages(rows),
     // undefined if the chat is not stored, which new and deleted chats are not
     revision: thread === undefined ? undefined : (thread.revision ?? 0),
-    // invalid chat settings are dropped, so the chat falls back to the user settings
-    settings: chatSettingsSchema.safeParse(thread?.settings).data ?? {},
-    skipped: rows.length - messages.length,
+    settings: thread === undefined ? {} : toThread(thread).settings,
   };
 }
 
@@ -270,9 +293,9 @@ export interface Transcript {
 }
 
 /** The text of a chat's messages without their attachments, skipping summaries and messages without text. */
-function toTranscript(thread: Thread, rows: MessageRow[]): Transcript {
-  const messages = rows.flatMap((row) =>
-    (isCheckpoint(row) ? [] : turns(row)).flatMap((turn) => {
+async function toTranscript(thread: Thread, rows: MessageRow[]): Promise<Transcript> {
+  const messages = (await toMessages(rows)).flatMap((message) =>
+    (isCheckpoint(message) ? [] : turns(message)).flatMap((turn) => {
       const text = messageText(turn);
       return text ? [{ role: turn.role, text }] : [];
     }),
@@ -285,8 +308,7 @@ export async function loadTranscript(id: string): Promise<Transcript | undefined
     thread: await db.threads.get(id),
     rows: await messagesOf(id).toArray(),
   }));
-  const parsed = threadSchema.safeParse(thread);
-  return parsed.success ? toTranscript(parsed.data, rows) : undefined;
+  return thread && toTranscript(toThread(thread), rows);
 }
 
 /** The transcripts of the given chats, read in one transaction. */
@@ -294,7 +316,7 @@ export async function loadTranscripts(threads: readonly Thread[]): Promise<Trans
   const rows = await db.transaction("r", db.messages, () =>
     Promise.all(threads.map((thread) => messagesOf(thread.id).toArray())),
   );
-  return threads.map((thread, index) => toTranscript(thread, rows[index]));
+  return Promise.all(threads.map((thread, index) => toTranscript(thread, rows[index])));
 }
 
 function writeChat(
@@ -332,12 +354,8 @@ export function saveThread(id: string, settings: ChatSettings, messages: readonl
  */
 export function threadSaver(id: string, loaded: LoadedThread, onConflict: () => void) {
   // Only advances once a save is committed, so a failed save is repeated by the next one.
-  // The messages are unknown if some were skipped, since their positions are still taken.
   // Undefined after a conflict.
-  let base: Base | undefined = {
-    revision: loaded.revision,
-    messages: loaded.skipped === 0 ? loaded.messages : undefined,
-  };
+  let base: Base | undefined = { revision: loaded.revision, messages: loaded.messages };
 
   return (settings: ChatSettings, messages: readonly ChatMessage[]) =>
     exclusive(`thread:${id}`, async () => {
@@ -350,7 +368,7 @@ export function threadSaver(id: string, loaded: LoadedThread, onConflict: () => 
       // A save without changed messages, such as before a reply is continued, keeps the revision,
       // which would otherwise conflict with other tabs. Settings are updated separately, see updateThread.
       if (
-        saved?.length === messages.length &&
+        saved.length === messages.length &&
         messages.every((message, position) => message === saved[position])
       ) {
         return;
@@ -381,11 +399,15 @@ export function deleteThreads(ids: readonly string[]) {
   });
 }
 
-/** Exports the given chats, or all of them, with their attachments embedded, independent of the database layout. */
 const backupCodec = jsonCodec(backupSchema);
 
-/** The JSON of a backup of the given chats, or of all of them. */
-async function exportThreads(ids?: readonly string[]): Promise<string> {
+/**
+ * Downloads a backup of the given chats, or of all of them, with their attachments embedded,
+ * independent of the database layout, which importThreads restores.
+ * It lacks unreadable messages, since their attachments and URLs of MCP servers cannot be told,
+ * and resolves to a warning in that case.
+ */
+export async function downloadBackup(ids?: readonly string[]): Promise<string | undefined> {
   const selected = ids && new Set(ids);
   // content shared by several messages is encoded once
   const encode = memoize(async (url: string) => {
@@ -394,26 +416,22 @@ async function exportThreads(ids?: readonly string[]): Promise<string> {
   });
   // one chat at a time, so that only one chat's messages are loaded besides the export itself
   const listed = (await listThreads()).filter((thread) => selected?.has(thread.id) ?? true);
-  const threads = await Array.fromAsync(listed, async (thread) => ({
-    ...thread,
-    messages: await Promise.all(
-      (await loadThread(thread.id)).messages.map((message) =>
-        mapContentURLsAsync(withoutToolMetadata(message), encode),
+  let missing = 0;
+  const threads = await Array.fromAsync(listed, async (thread) => {
+    const { messages } = await loadThread(thread.id);
+    const readable = messages.filter(isReadable);
+    missing += messages.length - readable.length;
+    return {
+      ...thread,
+      messages: await Promise.all(
+        readable.map((message) => mapContentURLsAsync(withoutToolMetadata(message), encode)),
       ),
-    ),
-  }));
-
+    };
+  });
   // encoded through the import's schema, so that the export contains exactly what an import accepts
-  return backupCodec.encode({ app: "bearchat", version: 1, threads });
-}
-
-/** Downloads a backup of the given chats, or of all of them, which importThreads restores. */
-export async function downloadBackup(ids?: readonly string[]): Promise<void> {
-  downloadFile(
-    `bearchat-${Temporal.Now.plainDateISO().toString()}.json`,
-    await exportThreads(ids),
-    "application/json",
-  );
+  const text = backupCodec.encode({ app: "bearchat", version: 1, threads });
+  downloadFile(`bearchat-${Temporal.Now.plainDateISO().toString()}.json`, text, "application/json");
+  return missing > 0 ? t(($) => $.data.incomplete, { count: missing }) : undefined;
 }
 
 /** Imports a backup, replacing chats with the same id. */

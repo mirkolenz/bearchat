@@ -13,7 +13,7 @@ import {
   Volume2Icon,
   XIcon,
 } from "lucide-react";
-import { type ComponentProps, type FormEvent, memo, useState } from "react";
+import { type ComponentProps, type FormEvent, memo, type ReactNode, useState } from "react";
 
 import { Hint } from "@/components/hint";
 import { Markdown } from "@/components/markdown";
@@ -37,7 +37,13 @@ import { Message, MessageContent, MessageFooter } from "@/components/ui/message"
 import { TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { compactNumber, decimalNumber, secondsDuration, t } from "@/i18n";
 import { maxSteps } from "@/lib/chat";
-import { type ChatMessage, isCheckpoint, messageText, stopReason } from "@/lib/messages";
+import {
+  type ChatMessage,
+  isCheckpoint,
+  isReadable,
+  messageText,
+  stopReason,
+} from "@/lib/messages";
 import { toggleReadAloud } from "@/lib/speech";
 import { cn, secondsBetween } from "@/lib/utils";
 import { BlobImage, MessageParts, type Responses, TraceSection } from "@/components/message-parts";
@@ -82,6 +88,21 @@ export const ChatMessageView = memo(function ChatMessageView({
     return <Checkpoint summary={text} busy={busy} onDelete={() => onDelete(message.id)} />;
   }
 
+  const deleteAction = (
+    <Action label={t(($) => $.common.delete)} disabled={busy} onClick={() => onDelete(message.id)}>
+      <Trash2Icon />
+    </Action>
+  );
+
+  if (!isReadable(message)) {
+    return (
+      <div className="flex items-center gap-1">
+        <ErrorLine>{t(($) => $.message.unreadable)}</ErrorLine>
+        {deleteAction}
+      </div>
+    );
+  }
+
   if (editing) {
     return (
       <EditForm
@@ -106,12 +127,7 @@ export const ChatMessageView = memo(function ChatMessageView({
           responses={last ? responses : undefined}
         />
         {stopped && (
-          <TraceLine status="error">
-            <TraceIcon>
-              <CircleAlertIcon />
-            </TraceIcon>
-            <TraceTitle>{t(($) => $.message.stopped[stopped], { steps: maxSteps })}</TraceTitle>
-          </TraceLine>
+          <ErrorLine>{t(($) => $.message.stopped[stopped], { steps: maxSteps })}</ErrorLine>
         )}
         {/* hidden instead of removed while streaming, so the reply does not jump once it ends */}
         <MessageFooter
@@ -159,19 +175,24 @@ export const ChatMessageView = memo(function ChatMessageView({
           >
             <GitForkIcon />
           </Action>
-          <Action
-            label={t(($) => $.common.delete)}
-            disabled={busy}
-            onClick={() => onDelete(message.id)}
-          >
-            <Trash2Icon />
-          </Action>
+          {deleteAction}
           {message.metadata?.model && <MessageDetails message={message} />}
         </MessageFooter>
       </MessageContent>
     </Message>
   );
 });
+
+function ErrorLine({ children }: { children: ReactNode }) {
+  return (
+    <TraceLine status="error">
+      <TraceIcon>
+        <CircleAlertIcon />
+      </TraceIcon>
+      <TraceTitle className="whitespace-normal">{children}</TraceTitle>
+    </TraceLine>
+  );
+}
 
 export function Action({ label, ...props }: ComponentProps<typeof Button> & { label: string }) {
   return (

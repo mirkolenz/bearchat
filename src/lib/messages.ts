@@ -11,15 +11,39 @@ import {
 import { z } from "zod";
 
 import { t } from "@/i18n";
+import type { MessageRow } from "@/lib/db";
 import { metadataSchema } from "@/lib/schemas";
 import type { ResolvedSettings } from "@/lib/settings";
 import { agentReply } from "@/lib/tools/agents";
 import type { ToolPart } from "@/lib/tools/calls";
 import { now } from "@/lib/utils";
 
-// stepEnd is a transient part, which only signals the chat to save its reply, see createTransport
-export type ChatMessage = UIMessage<z.infer<typeof metadataSchema>, { stepEnd: null }, UITools>;
+type DataParts = {
+  // a transient part, which only signals the chat to save its reply, see createTransport
+  stepEnd: null;
+  // the only part of a message that stands in for a stored one, see unreadableMessage
+  unreadable: MessageRow;
+};
+
+export type ChatMessage = UIMessage<z.infer<typeof metadataSchema>, DataParts, UITools>;
 export type Metadata = NonNullable<ChatMessage["metadata"]>;
+
+/**
+ * Stands in for a stored message that this version cannot read, so that it keeps its place in the chat.
+ * It holds the stored row, which saves write back unchanged, so a later version may read it again.
+ */
+export function unreadableMessage(row: MessageRow): ChatMessage {
+  return { id: row.id, role: row.role, parts: [{ type: "data-unreadable", data: row }] };
+}
+
+/** The stored row that the message stands in for, undefined for all messages that can be read. */
+export function unreadableRow(message: ChatMessage): MessageRow | undefined {
+  return message.parts.find((part) => part.type === "data-unreadable")?.data;
+}
+
+export function isReadable(message: ChatMessage): boolean {
+  return unreadableRow(message) === undefined;
+}
 
 /**
  * Maps the tool calls of a message, including those in the replies of agents,
@@ -289,7 +313,8 @@ export function toMarkdown(messages: ChatMessage[]): string {
         message.role === "user"
           ? t(($) => $.chat.user)
           : (message.metadata?.model ?? t(($) => $.chat.assistant));
-      return `## ${author}\n\n${messageText(message)}`;
+      const text = isReadable(message) ? messageText(message) : t(($) => $.message.unreadable);
+      return `## ${author}\n\n${text}`;
     })
     .join("\n\n");
 }

@@ -44,6 +44,8 @@ export const en = {
     chatsHint: "Exports and imports all chats with their attachments.",
     imported_one: "Imported {{count}} chat",
     imported_other: "Imported {{count}} chats",
+    incomplete_one: "The export lacks {{count}} message that this version cannot read",
+    incomplete_other: "The export lacks {{count}} messages that this version cannot read",
     reset: "Reset",
     resetHint: "Deletes all chats, files and settings in this browser and signs out.",
     resetApp: "Reset app",
@@ -86,8 +88,6 @@ export const en = {
   },
   chat: {
     serverUnavailable: "The MCP server {{server}} is unavailable",
-    skipped_one: "{{count}} message of this chat could not be loaded",
-    skipped_other: "{{count}} messages of this chat could not be loaded",
     changedElsewhere: "This chat was changed in another tab",
     changedElsewhereHint:
       "This tab's version was saved as a copy, so that the replies of both are kept.",
@@ -112,6 +112,7 @@ export const en = {
     assistant: "Assistant",
   },
   message: {
+    unreadable: "This version cannot read this message, which is kept but not sent or exported",
     readAloud: "Read aloud",
     continue: "Continue",
     fork: "Fork into a new chat",

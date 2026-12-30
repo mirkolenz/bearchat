@@ -36,6 +36,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { toast } from "@/components/ui/toast";
 import { t } from "@/i18n";
 import { toMarkdown } from "@/lib/messages";
 import { config } from "@/lib/config";
@@ -46,6 +47,14 @@ import { downloadFile } from "@/lib/utils";
 
 // shortcuts use ⌘ on Apple devices and Ctrl elsewhere
 const modifier = navigator.platform.startsWith("Mac") ? "⌘" : t(($) => $.app.controlKey);
+
+async function exportThreads(ids: string[]) {
+  const warning = await downloadBackup(ids);
+
+  if (warning !== undefined) {
+    toast.add({ type: "warning", title: warning });
+  }
+}
 
 export function AppSidebar({ canSignOut }: { canSignOut: boolean }) {
   // loaded before the first render, so the list never shows placeholders on startup
@@ -152,7 +161,7 @@ export function AppSidebar({ canSignOut }: { canSignOut: boolean }) {
                 action={{
                   label: t(($) => $.common.export),
                   icon: <DownloadIcon />,
-                  run: (selected) => void downloadBackup(selected.map((thread) => thread.id)),
+                  run: (selected) => void exportThreads(selected.map((thread) => thread.id)),
                 }}
                 onDelete={(selected) => void deleteThreads(selected.map((thread) => thread.id))}
               />

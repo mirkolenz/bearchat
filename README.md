@@ -42,6 +42,8 @@ It runs entirely in the browser, so any static file server can host it.
 - Chats are stored in IndexedDB, and can be searched, exported and imported.
   Messages reference binary content such as attachments and images in tool results, which is stored once per content and only sent to the model as part of a request.
   Exports embed their attachments and follow `backup.schema.json`, and temporary chats are never stored.
+  Stored settings and message details that a version no longer knows are ignored, while importing a backup with such values fails.
+  Messages that a version cannot read keep their place in the chat and stay stored unchanged, but are neither sent nor exported.
 - Exporting, importing and resetting the data in the browser need no server, so they are available in the settings, on the sign-in screen, and when the app fails to start.
   Resetting deletes all chats, files and settings and signs out.
 - Installable as an app on desktop and mobile, with icons rendered from the favicon during the build.

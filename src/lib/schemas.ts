@@ -1,4 +1,5 @@
 // Formats that are persisted or read from outside, kept free of other imports so the build can publish them as JSON Schema.
+// They are strict, only salvage tolerates outdated values, and only in data that the app stored itself.
 import { z } from "zod";
 
 // Zod probes for eval to compile parsers, which the Content-Security-Policy blocks and reports.
@@ -18,6 +19,19 @@ export function jsonCodec<T extends z.ZodType>(schema: T) {
     },
     encode: (value) => JSON.stringify(value),
   });
+}
+
+/**
+ * Reads an object that this app stored, possibly in another version, where values that are not valid become unset.
+ * The result always matches the schema, so an object that lacks a required value then is still rejected.
+ */
+export function salvage<T extends z.ZodObject>(schema: T, stored: object): z.output<T> {
+  const invalid = new Set(schema.safeParse(stored).error?.issues.map(({ path }) => path[0]));
+  const valid = Object.entries(stored).filter(
+    // an undefined value is unset as well, and must not hide the one of another settings layer
+    ([key, value]) => value !== undefined && !invalid.has(key),
+  );
+  return schema.parse(Object.fromEntries(valid));
 }
 
 // the reasons a reply can end for, see FinishReason of the AI SDK
@@ -76,8 +90,9 @@ export const settingsSchema = z.object({
 export type SettingKey = keyof z.infer<typeof settingsSchema>;
 
 // Keys that are also stored with each chat, moving a key between layers only changes this object.
-const chatScope = { model: true, reasoning: true, mode: true } as const;
-export const chatSettingsSchema = settingsSchema.pick(chatScope).partial();
+export const chatSettingsSchema = settingsSchema
+  .pick({ model: true, reasoning: true, mode: true })
+  .partial();
 
 /** config.json, written by the operator, so unknown keys are rejected instead of being ignored. */
 export const configSchema = z

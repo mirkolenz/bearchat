@@ -20,10 +20,7 @@ interface Status {
 
 // The data modules are loaded on demand, so the section also works where the app failed to start.
 const actions = {
-  export: async () => {
-    await (await import("@/lib/threads")).downloadBackup();
-    return undefined;
-  },
+  export: async () => (await import("@/lib/threads")).downloadBackup(),
   import: async (file: File) => {
     const { importThreads } = await import("@/lib/threads");
     const count = await importThreads(await file.text());

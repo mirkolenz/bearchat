@@ -46,6 +46,8 @@ export const de: Translations = {
     chatsHint: "Exportiert und importiert alle Chats mit ihren Anhängen.",
     imported_one: "{{count}} Chat importiert",
     imported_other: "{{count}} Chats importiert",
+    incomplete_one: "Im Export fehlt {{count}} Nachricht, die diese Version nicht lesen kann",
+    incomplete_other: "Im Export fehlen {{count}} Nachrichten, die diese Version nicht lesen kann",
     reset: "Zurücksetzen",
     resetHint: "Löscht alle Chats, Dateien und Einstellungen in diesem Browser und meldet Sie ab.",
     resetApp: "App zurücksetzen",
@@ -88,8 +90,6 @@ export const de: Translations = {
   },
   chat: {
     serverUnavailable: "Der MCP-Server {{server}} ist nicht erreichbar",
-    skipped_one: "{{count}} Nachricht dieses Chats konnte nicht geladen werden",
-    skipped_other: "{{count}} Nachrichten dieses Chats konnten nicht geladen werden",
     changedElsewhere: "Dieser Chat wurde in einem anderen Tab geändert",
     changedElsewhereHint:
       "Die Fassung dieses Tabs wurde als Kopie gespeichert, damit die Antworten beider Tabs erhalten bleiben.",
@@ -114,6 +114,8 @@ export const de: Translations = {
     assistant: "Assistent",
   },
   message: {
+    unreadable:
+      "Diese Version kann diese Nachricht nicht lesen, die erhalten bleibt, aber weder gesendet noch exportiert wird",
     readAloud: "Vorlesen",
     continue: "Fortsetzen",
     fork: "In neuem Chat abzweigen",

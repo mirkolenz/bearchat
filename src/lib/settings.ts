@@ -6,6 +6,7 @@ import {
   chatSettingsSchema,
   jsonCodec,
   type ReasoningLevel,
+  salvage,
   type SettingKey,
   settingsSchema,
 } from "@/lib/schemas";
@@ -15,7 +16,13 @@ import { createStore, useStoreValue } from "@/lib/store";
 // built-in, deployment (`defaults` in config.json), user (this browser), chat (stored with each chat),
 // and finally the deployment's locked keys, which the UI hides.
 
-const builtinSettings = {
+// the model is unset until the user or the deployment chooses one
+export type Settings = Omit<z.infer<typeof settingsSchema>, "model"> & { model?: string };
+// settings once the model has been resolved against the models the server offers
+export type ResolvedSettings = Settings & Omit<Model, "id"> & { model: string };
+export type ChatSettings = z.infer<typeof chatSettingsSchema>;
+
+const builtinSettings: Settings = {
   reasoning: "provider-default",
   mode: "ask",
   instructions: "",
@@ -26,53 +33,35 @@ const builtinSettings = {
   agentTools: true,
   skillTools: true,
   mcpServers: {},
-} as const satisfies Partial<z.infer<typeof settingsSchema>>;
-const base = { ...builtinSettings, ...config.defaults };
+};
+const base: Settings = { ...builtinSettings, ...config.defaults };
 
 export const lockedSettings: ReadonlySet<SettingKey> = new Set(
   settingsSchema.keyof().options.filter((key) => config.locked[key] !== undefined),
 );
 
-// User and chat values that no longer validate fall back to the deployment or built-in value field by field.
-const resolvedSchema = z.object({
-  model: settingsSchema.shape.model.optional().catch(base.model),
-  reasoning: settingsSchema.shape.reasoning.catch(base.reasoning),
-  mode: settingsSchema.shape.mode.catch(base.mode),
-  instructions: settingsSchema.shape.instructions.catch(base.instructions),
-  requestBody: settingsSchema.shape.requestBody.catch(base.requestBody),
-  pythonTool: settingsSchema.shape.pythonTool.catch(base.pythonTool),
-  fileTools: settingsSchema.shape.fileTools.catch(base.fileTools),
-  chatTools: settingsSchema.shape.chatTools.catch(base.chatTools),
-  agentTools: settingsSchema.shape.agentTools.catch(base.agentTools),
-  skillTools: settingsSchema.shape.skillTools.catch(base.skillTools),
-  mcpServers: settingsSchema.shape.mcpServers.catch(base.mcpServers),
-});
-
-export type Settings = z.infer<typeof resolvedSchema>;
-// settings once the model has been resolved against the models the server offers
-export type ResolvedSettings = Settings & Omit<Model, "id"> & { model: string };
-export type ChatSettings = z.infer<typeof chatSettingsSchema>;
-// stored as written and validated when resolved, so one outdated field does not discard the others
-type UserLayer = Record<string, unknown>;
-
-export function resolveSettings(user: UserLayer, chat: ChatSettings = {}): Settings {
-  return resolvedSchema.parse({ ...base, ...user, ...chat, ...config.locked });
+/** Puts a layer on top of the settings below it, except for the locked keys. */
+function withLayer(below: Settings, layer: Partial<Settings>): Settings {
+  return { ...below, ...layer, ...config.locked };
 }
 
 // Only the user's changes are stored, so later deployment or built-in changes still apply.
 const storageKey = "bearchat:settings";
+const userSchema = settingsSchema.partial();
+// kept as written, so that another version can still read the values that this one cannot
 const storedUserLayer = jsonCodec(z.record(z.string(), z.unknown()));
 
-function readUserLayer(): UserLayer {
+function readUserLayer(): Record<string, unknown> {
   const value = localStorage.getItem(storageKey);
   return (value === null ? undefined : storedUserLayer.safeParse(value).data) ?? {};
 }
 
 let userLayer = readUserLayer();
-const userSettings = createStore(resolveSettings(userLayer));
+const resolveUserSettings = () => withLayer(base, salvage(userSchema, userLayer));
+const userSettings = createStore(resolveUserSettings());
 
 function publish() {
-  userSettings.set(resolveSettings(userLayer));
+  userSettings.set(resolveUserSettings());
 }
 
 // keeps open tabs in sync
@@ -107,12 +96,12 @@ function withServedModel(settings: Settings, models: Model[]): ResolvedSettings 
  */
 export function useChatSettings(chat: ChatSettings, models: Model[]): ResolvedSettings {
   const user = useUserSettings();
-  return withServedModel(resolveSettings(user, chat), models);
+  return withServedModel(withLayer(user, chat), models);
 }
 
 /** The current settings of a chat outside of React, such as for a reply that runs in the background. */
 export function currentChatSettings(chat: ChatSettings, models: Model[]): ResolvedSettings {
-  return withServedModel(resolveSettings(userSettings.get(), chat), models);
+  return withServedModel(withLayer(userSettings.get(), chat), models);
 }
 
 export function updateUserSettings(patch: Partial<Settings>) {

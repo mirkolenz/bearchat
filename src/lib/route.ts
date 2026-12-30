@@ -23,7 +23,6 @@ const newThread: LoadedThread = {
   messages: [],
   revision: undefined,
   settings: {},
-  skipped: 0,
 };
 
 function routeURL(route: Route): string {
