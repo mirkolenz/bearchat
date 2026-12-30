@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.8](https://github.com/mirkolenz/bearchat/compare/v1.2.7...v1.2.8) (2026-12-30)
+
+### Bug Fixes
+
+* **chat:** keep chats open until they are saved ([2ca592f](https://github.com/mirkolenz/bearchat/commit/2ca592f069c175fd96b4b6c404ed6d2da1301141))
+* **threads:** keep unreadable messages and chats ([7336be1](https://github.com/mirkolenz/bearchat/commit/7336be10d7b5bb2d98fa693a57edd2ab4cddcc6b))
+
 ## [1.2.7](https://github.com/mirkolenz/bearchat/compare/v1.2.6...v1.2.7) (2026-12-29)
 
 ### Bug Fixes
