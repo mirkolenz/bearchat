@@ -1,7 +1,6 @@
 {
   lib,
   buildNpmPackage,
-  nodejs_latest,
   importNpmLock,
   formats,
   runCommand,
@@ -15,7 +14,6 @@ let
   dist = buildNpmPackage (finalAttrs: {
     inherit (finalAttrs.npmDeps) pname version;
     inherit (importNpmLock) npmConfigHook;
-    nodejs = nodejs_latest;
     # read from the repo since `nix flake check --no-build` does not realise the filtered source
     npmDeps = importNpmLock {
       package = lib.importJSON ../package.json;

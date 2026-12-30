@@ -1,15 +1,15 @@
 {
   treefmt,
   mkShell,
-  nodejs_latest,
+  nodejs,
   lib,
 }:
 mkShell {
   shellHook = ''
-    ${lib.getExe' nodejs_latest "npm"} install
+    ${lib.getExe' nodejs "npm"} install
   '';
   packages = [
-    nodejs_latest
+    nodejs
     treefmt
   ];
 }
