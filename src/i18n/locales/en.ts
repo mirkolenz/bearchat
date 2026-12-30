@@ -108,6 +108,7 @@ export const en = {
     summarizing: "Summarizing the conversation",
     compactionFailed: 'Summarizing "{{title}}" failed',
     backgroundFailed: 'The reply in "{{title}}" failed',
+    saveFailed: '"{{title}}" could not be saved',
     user: "User",
     assistant: "Assistant",
   },

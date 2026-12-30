@@ -110,6 +110,7 @@ export const de: Translations = {
     summarizing: "Unterhaltung wird zusammengefasst",
     compactionFailed: "Zusammenfassen von „{{title}}“ fehlgeschlagen",
     backgroundFailed: "Die Antwort in „{{title}}“ ist fehlgeschlagen",
+    saveFailed: "„{{title}}“ konnte nicht gespeichert werden",
     user: "Nutzer",
     assistant: "Assistent",
   },

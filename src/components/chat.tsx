@@ -120,7 +120,7 @@ export function Thread({ route: { id, temporary }, thread: initial, session }: T
 
     setMessages((current) => {
       const next = edit(current);
-      persistChat(open, next);
+      void persistChat(open, next);
       return next;
     });
   };

@@ -349,10 +349,10 @@ export function saveThread(id: string, settings: ChatSettings, messages: readonl
  * Saves the loaded chat whenever it changed, writing only the messages that changed since the last save.
  * The first save creates the chat, later ones only update it, so that a chat deleted meanwhile stays deleted.
  * If another tab saved the chat meanwhile, saving ends and onConflict is called,
- * so that this tab never discards the replies of the other.
+ * so that this tab never discards the replies of the other. If that fails, the save fails and can be repeated.
  * Saves of a chat run one at a time, also across tabs, so a slow save never overwrites a later one.
  */
-export function threadSaver(id: string, loaded: LoadedThread, onConflict: () => void) {
+export function threadSaver(id: string, loaded: LoadedThread, onConflict: () => Promise<void>) {
   // Only advances once a save is committed, so a failed save is repeated by the next one.
   // Undefined after a conflict.
   let base: Base | undefined = { revision: loaded.revision, messages: loaded.messages };
@@ -377,8 +377,8 @@ export function threadSaver(id: string, loaded: LoadedThread, onConflict: () => 
       const result = await writeChat(id, settings, messages, base);
 
       if (result === "changed") {
+        await onConflict();
         base = undefined;
-        onConflict();
       } else if (typeof result === "number") {
         base = { revision: result, messages };
       }

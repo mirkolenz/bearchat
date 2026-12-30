@@ -32,6 +32,8 @@ export interface OpenChat {
   readonly compaction: Store<AbortController | undefined>;
   // the number of views that show the chat
   readonly views: Store<number>;
+  // the messages whose save is pending or failed, which exist only in memory
+  readonly unsaved: Store<readonly ChatMessage[] | undefined>;
   // undefined for temporary chats
   readonly save: ReturnType<typeof threadSaver> | undefined;
   // adds a message to the running reply, resolving whether it was delivered
@@ -46,11 +48,13 @@ export const renderInterval = 50;
 /** Reports a failure of a chat, which is named since it may run in the background. */
 function reportFailure(
   open: OpenChat,
-  failure: "backgroundFailed" | "compactionFailed",
+  failure: "backgroundFailed" | "compactionFailed" | "saveFailed",
   error: unknown,
+  options?: Pick<Parameters<typeof toast.add>[0], "id" | "timeout" | "actionProps">,
 ) {
   const report = errorReport(error);
   toast.add({
+    ...options,
     type: "error",
     title: t(($) => $.chat[failure], { title: deriveTitle(open.chat.messages) }),
     description: report.message ?? report.title,
@@ -66,9 +70,10 @@ export function isBusy(status: ChatStatus, summarizing: boolean): boolean {
   return isReplying(status) || summarizing;
 }
 
-/** Whether the chat is busy or holds queued messages, which exist only in memory. */
+/** Whether the chat is busy or holds unsaved or queued messages, which exist only in memory. */
 function isNeeded(open: OpenChat): boolean {
   return (
+    open.unsaved.get() !== undefined ||
     isBusy(open.chat.status, open.compaction.get() !== undefined) ||
     open.chat.experimental_queuedMessages.length > 0
   );
@@ -89,10 +94,47 @@ function chatContext(open: OpenChat): ChatContext {
 
 const savedSettings = (open: OpenChat) => chatSettingsSchema.parse(currentSettings(open));
 
-/** Saves the messages with the chat's settings, unless the chat is temporary. */
-export function persistChat(open: OpenChat, messages: ChatMessage[]) {
-  void open.save?.(savedSettings(open), messages);
+/**
+ * Saves the messages with the chat's settings, unless the chat is temporary.
+ * The chat stays open until its last save succeeded, so a failed one loses nothing and can be repeated.
+ */
+export async function persistChat(open: OpenChat, messages: readonly ChatMessage[]): Promise<void> {
+  if (open.save === undefined) {
+    return;
+  }
+
+  const id = `save:${open.chat.id}`;
+  open.unsaved.set(messages);
+
+  try {
+    await open.save(savedSettings(open), messages);
+  } catch (error) {
+    // stays until a save succeeds
+    reportFailure(open, "saveFailed", error, {
+      id,
+      timeout: 0,
+      actionProps: {
+        children: t(($) => $.common.retry),
+        onClick: () => void persistChat(open, open.chat.messages),
+      },
+    });
+    return;
+  }
+
+  // otherwise, a later save is pending
+  if (open.unsaved.get() === messages) {
+    open.unsaved.set(undefined);
+    toast.close(id);
+    closeIfUnused(open);
+  }
 }
+
+// asks before leaving the page would lose unsaved messages
+window.addEventListener("beforeunload", (event) => {
+  if (openChats.values().some((open) => open.unsaved.get() !== undefined)) {
+    event.preventDefault();
+  }
+});
 
 /** Saves the messages as a new chat with the chat's settings, resolving to its id. */
 export async function forkChat(open: OpenChat, messages: readonly ChatMessage[]): Promise<string> {
@@ -131,16 +173,17 @@ export async function stopChat(open: OpenChat): Promise<void> {
  * so that the replies of both tabs are kept.
  */
 async function forkChanged(open: OpenChat) {
+  await stopChat(open);
+  const forkId = await forkChat(open, open.chat.messages);
+
   if (openChats.get(open.chat.id) === open) {
     openChats.delete(open.chat.id);
   }
 
-  await stopChat(open);
   toast.add({
     title: t(($) => $.chat.changedElsewhere),
     description: t(($) => $.chat.changedElsewhereHint),
   });
-  const forkId = await forkChat(open, open.chat.messages);
 
   if (open.views.get() > 0) {
     openThread(forkId);
@@ -168,7 +211,7 @@ async function compact(open: OpenChat): Promise<void> {
     const summary = await summarize(chatContext(open), open.chat.messages, controller.signal);
     const next = [...open.chat.messages, checkpointMessage(summary)];
     open.chat.messages = next;
-    persistChat(open, next);
+    void persistChat(open, next);
   } catch (error) {
     if (!controller.signal.aborted) {
       reportFailure(open, "compactionFailed", error);
@@ -213,14 +256,15 @@ export function openChat(
 
   const { transport, steer } = createTransport(
     () => chatContext(open),
-    (messages) => persistChat(open, messages),
+    (messages) => void persistChat(open, messages),
   );
   const open: OpenChat = Object.freeze({
     session,
     settings: createStore(loaded.settings),
     compaction: createStore<AbortController | undefined>(undefined),
     views: createStore(0),
-    save: temporary ? undefined : threadSaver(id, loaded, () => void forkChanged(open)),
+    unsaved: createStore<readonly ChatMessage[] | undefined>(undefined),
+    save: temporary ? undefined : threadSaver(id, loaded, () => forkChanged(open)),
     steer,
     chat: new Chat<ChatMessage>({
       id,
@@ -255,7 +299,7 @@ export function openChat(
       // saves the reply after each step, which may have run tools that cannot be repeated
       onData: (part) => {
         if (part.type === "data-stepEnd") {
-          persistChat(open, open.chat.messages);
+          void persistChat(open, open.chat.messages);
         }
       },
       // also called after errors and aborts, so partial responses are kept
@@ -271,7 +315,7 @@ export function openChat(
           open.chat.messages = next;
         }
 
-        persistChat(open, next);
+        void persistChat(open, next);
 
         if (stopped) {
           closeIfUnused(open);
